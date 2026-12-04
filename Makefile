@@ -31,8 +31,8 @@ load: ## Phase 1: load the five allowlisted pages (OFFLINE=1 re-parses data/raw)
 discover: ## Phase 1: analyse the pages and refresh docs/source_schema.md (OFFLINE=1: no network)
 	$(PY) scripts/discover_source.py --all $(if $(OFFLINE),--offline,)
 
-chunk: ## Phase 2: chunk processed docs
-	@$(call NOT_IMPL,2)
+chunk: ## Phase 2: chunk the processed documents into data/chunks.jsonl
+	$(PY) -m ingest.chunk
 
 embed: ## Phase 3: embed chunks into ChromaDB
 	@$(call NOT_IMPL,3)
@@ -73,8 +73,11 @@ gate-1: ## Phase 1 exit gate
 	$(PYTEST) tests/test_sources.py tests/test_fetch.py tests/test_extract.py tests/test_load.py tests/test_discover.py -q
 	$(PY) -m ingest.load --check
 
-gate-2:
-	@$(call NOT_IMPL,2)
+gate-2: ## Phase 2 exit gate (also re-checks that a second run reproduces the files exactly)
+	$(RUFF) check .
+	$(PYTEST) tests/test_text.py tests/test_tokenizer.py tests/test_aliases.py tests/test_chunk.py tests/test_fixtures.py -q
+	$(PY) -m ingest.chunk
+	$(PY) -m ingest.chunk --check
 
 gate-3:
 	@$(call NOT_IMPL,3)

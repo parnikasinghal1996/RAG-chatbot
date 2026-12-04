@@ -1,0 +1,80 @@
+{
+  "category": "ELSS",
+  "dropped": [
+    "analysis",
+    "faq: What kind of returns does Synthetic Mid Cap Fund Direct Growth provide?",
+    "glossary: Annualised returns",
+    "meta_desc",
+    "return_stats",
+    "simple_return",
+    "sip_return",
+    "stats"
+  ],
+  "extractor": "next_data",
+  "facts": {
+    "aum": "₹12,34,567.89 Cr",
+    "benchmark": "Synthetic 150 Total Return Index",
+    "exit_load": "Nil",
+    "expense_ratio": "9.99%",
+    "fund_manager": "Alice Example, Bob Example",
+    "lock_in": "3 years",
+    "min_lumpsum": "₹222",
+    "min_sip": "₹111",
+    "riskometer": "Very High"
+  },
+  "factsheet_url": null,
+  "page_type": "scheme",
+  "provenance": {
+    "aum": "next_data:mfServerSideData.aum",
+    "benchmark": "next_data:mfServerSideData.benchmark_name",
+    "exit_load": "next_data:mfServerSideData.exit_load",
+    "expense_ratio": "next_data:mfServerSideData.expense_ratio",
+    "fund_manager": "next_data:mfServerSideData.fund_manager_details[*].person_name",
+    "lock_in": "next_data:mfServerSideData.lock_in",
+    "min_lumpsum": "next_data:mfServerSideData.min_investment_amount",
+    "min_sip": "next_data:mfServerSideData.min_sip_investment",
+    "riskometer": "next_data:mfServerSideData.return_stats[0].risk",
+    "scheme_name": "next_data:mfServerSideData.scheme_name",
+    "section:Exit load, stamp duty and tax": "next_data:exit_load,stamp_duty,category_info.tax_impact",
+    "section:How much expense ratio is charged by Synthetic Mid Cap Fund Direct Growth?": "ld+json:FAQPage",
+    "section:How to Redeem Synthetic Mid Cap Fund Direct Growth?": "ld+json:FAQPage",
+    "section:Investment objective": "next_data:description",
+    "section:Minimum investments": "facts",
+    "section:Understand terms: Exit load": "dom:h2+h5/p",
+    "section:Understand terms: Expense ratio": "dom:h2+h5/p"
+  },
+  "scheme_name": "Synthetic ELSS Fund Direct Growth",
+  "scraped_at": "2026-12-04",
+  "sections": [
+    {
+      "text": "The scheme seeks synthetic growth by investing in synthetic companies.",
+      "title": "Investment objective"
+    },
+    {
+      "text": "Min. for 1st investment: ₹222\nMin. for 2nd investment: ₹333\nMin. for SIP: ₹111",
+      "title": "Minimum investments"
+    },
+    {
+      "text": "Exit load: Nil\nStamp duty on investment: 0.005% (from July 1st, 2020)\nTax implication: Synthetic tax text: returns are taxed at 9%.",
+      "title": "Exit load, stamp duty and tax"
+    },
+    {
+      "text": "The term Expense Ratio for this fund is 9.99% as of 01 Jan 2000.",
+      "title": "How much expense ratio is charged by Synthetic Mid Cap Fund Direct Growth?"
+    },
+    {
+      "text": "Go to your holding.\nClick redeem.\nEnter an amount.",
+      "title": "How to Redeem Synthetic Mid Cap Fund Direct Growth?"
+    },
+    {
+      "text": "A synthetic definition of an expense ratio.",
+      "title": "Understand terms: Expense ratio"
+    },
+    {
+      "text": "A synthetic definition of an exit load.",
+      "title": "Understand terms: Exit load"
+    }
+  ],
+  "source_id": "hdfc-elss",
+  "source_url": "https://groww.in/mutual-funds/hdfc-elss-tax-saver-fund-direct-plan-growth"
+}

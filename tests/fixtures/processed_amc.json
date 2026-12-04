@@ -1,0 +1,56 @@
+{
+  "category": "",
+  "dropped": [
+    "amc_scheme_listing",
+    "paragraph in 'Synthetic Mutual Fund': It delivered high returns."
+  ],
+  "extractor": "next_data",
+  "facts": {
+    "address": "1 Synthetic Street, Example City",
+    "aum": "₹1,23,456.79 Cr",
+    "ceo": "Chief Example(Chief Executive Officer)",
+    "cio": "Head - Equities: C Example",
+    "compliance_officer": "Ms. Compliance Example",
+    "incorporation_date": "02 Jan 2000",
+    "investor_service_officer": "Mr. Service Example",
+    "managing_director": "Mr. Managing Example",
+    "sponsor": "Sponsor One Ltd., Sponsor Two Ltd.",
+    "trustee": "Synthetic Trustee Co"
+  },
+  "factsheet_url": null,
+  "page_type": "amc",
+  "provenance": {
+    "address": "next_data:amcMainPageData[key_information].address",
+    "aum": "next_data:amcMainPageData[key_information].total_aum",
+    "ceo": "next_data:amcMainPageData[key_information].ceo",
+    "cio": "next_data:amcMainPageData[key_information].cio",
+    "compliance_officer": "next_data:amcMainPageData[key_information].compliance_officer",
+    "incorporation_date": "next_data:amcMainPageData[key_information].amc_incorporation_date",
+    "investor_service_officer": "next_data:amcMainPageData[key_information].investor_service_officer",
+    "managing_director": "next_data:amcMainPageData[key_information].md",
+    "scheme_name": "next_data:amcMainPageData[key_information].fund_house",
+    "section:How to invest?": "next_data:amcMainPageData.contentList",
+    "section:Key information": "next_data:amcMainPageData[key_information]",
+    "section:Synthetic Mutual Fund": "next_data:amcMainPageData.contentList",
+    "sponsor": "next_data:amcMainPageData[key_information].sponsor_name",
+    "trustee": "next_data:amcMainPageData[key_information].trustee_organisation"
+  },
+  "scheme_name": "Synthetic Mutual Fund",
+  "scraped_at": "2026-12-04",
+  "sections": [
+    {
+      "text": "Mutual fund name: Synthetic Mutual Fund\nAsset management company name: Synthetic Mutual Fund\nAMC Incorporation Date: 02 Jan 2000\nSponsor name: Sponsor One Ltd., Sponsor Two Ltd.\nTrustee organisation: Synthetic Trustee Co\nName of trustees: Mr. A (Chairman), Ms. B (Director)\nCIO: Head - Equities: C Example\nMD: Mr. Managing Example\nCEO: Chief Example(Chief Executive Officer)\nCompliance Officer: Ms. Compliance Example\nInvestor Service Officer: Mr. Service Example\nTotal AUM (as of end of last quarter): ₹1,23,456.79 Cr\nAddress: 1 Synthetic Street, Example City",
+      "title": "Key information"
+    },
+    {
+      "text": "A synthetic introduction.",
+      "title": "Synthetic Mutual Fund"
+    },
+    {
+      "text": "Step one.\nStep two.",
+      "title": "How to invest?"
+    }
+  ],
+  "source_id": "hdfc-amc",
+  "source_url": "https://groww.in/mutual-funds/amc/hdfc-mutual-funds"
+}

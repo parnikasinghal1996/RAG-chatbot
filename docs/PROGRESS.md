@@ -4,12 +4,47 @@
 |---|---|---|---|---|
 | 0 Scaffold | done | `make gate-0` passed: ruff clean, 71 tests passed, `check_env` ran | 2026-12-04 | See Phase 0 log |
 | 1 Loading | done, one manual check pending | `make gate-1` passed: ruff clean, 227 tests, `--check` OK for all five; 3 live-page tests passed | 2026-12-04 | See Phase 1 log. **You still need to spot-check the values** (table below) |
-| 2 Chunking | not started | | | |
+| 2 Chunking | done | `make gate-2` passed: ruff clean, 105 tests across five modules, chunker run twice with identical output | 2026-12-04 | See Phase 2 log. 105 chunks, none over the limit |
 | 3 Embedding | not started | | | |
 | 4 Retrieval | not started | | | |
 | 5 Guardrails + Generation | not started | | | Live smoke test needs api.groq.com and `GROQ_API_KEY` |
 | 6 API + UI | not started | | | |
 | 7 Eval + Hardening | not started | | | |
+
+## Phase 2 log (2026-12-04)
+
+**Built:** `ingest/tokenizer.py`, `ingest/chunk.py`, `common/text.py` (the sentence splitter, shared with Phase 5),
+`config/aliases.yaml` and its loader `config/aliases.py`, synthetic processed-document fixtures, a golden chunk file, and
+five test modules. Output: `data/chunks.jsonl` (105 chunks) and `data/reports/chunks.json`.
+
+**Exit gate (`make gate-2`):**
+- [x] `data/reports/chunks.json`: zero chunks above 256 tokens. The largest chunk is exactly 200 (an AMC section packed to
+      the target); nothing is over the 200 target and there are no warnings.
+- [x] Every scheme has a fact chunk for each required fact (ELSS also `lock_in`; no other scheme has one). The AMC has `aum`.
+- [x] Two consecutive runs produce identical files: the gate runs the chunker and then `python -m ingest.chunk --check`, which
+      recomputes in memory and compares byte for byte.
+- [x] Ten random real chunks (seeded) read sensibly and carry the right scheme name.
+- [x] 105 tests in the gate (403 in the full offline suite). Mutation check: 18 deliberate mistakes (prefix not counted,
+      special tokens left out, no overlap, lines split, wrong sort, keywords in the hash, token limit not enforced, bad
+      chunks written after a failed run, ...) were each caught.
+
+**The real corpus:** 105 chunks: 43 fact and 62 section. Mean 59 tokens. Every scheme section fits in a single chunk
+(the largest is 155 tokens), so only the AMC page is ever split: "Key information" into 2 chunks and "How to invest" into 3.
+That means the splitting, overlap and hard-split code is exercised mainly by tests, not by today's data.
+
+**Findings:**
+- **sentence-transformers 6 stores the model's 256-token limit in `tokenizer_config.json` (`model_max_length`)**, not in
+  `sentence_bert_config.json` as earlier versions did; the saved `sentence_bert_config.json` has no `max_seq_length` at all.
+  My first reader returned `None` and a test caught it. `ingest/tokenizer.py` now captures the tokenizer's own value before
+  overriding it for counting, and a test cross-checks it against the file.
+- **The brief's "merge a tiny trailing chunk into the previous one" cannot work.** A trailing chunk exists only because its
+  first unit did not fit in the previous chunk, and merging would add that same unit plus more, so it can never fit. The step
+  was dead code. The aim behind it is real (a nearly empty chunk is mostly scheme-name prefix, so its embedding would match
+  scheme-specific queries strongly while carrying no content), so a tiny trailing chunk is now padded with whole units
+  borrowed from the end of the previous chunk, when they fit. A test shows both the borrow and the case where nothing fits.
+- BERT's tokenizer turns any word longer than 100 characters into a single `[UNK]`, so a long junk token costs one token
+  and never needs cutting. The inside-a-word cut is a last resort that only fires under a tiny budget (tested with one).
+- The tokenizer lowercases, and `₹` is in its vocabulary, so rupee amounts keep their information.
 
 ## Phase 1 log (2026-12-04)
 
@@ -119,6 +154,29 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 - New contract pieces: `AMC_FACT_KEYS`; `REQUIRED_FACTS["amc"]` is now `["aum"]`; errors `FetchError` and `RobotsDisallowed`.
 - New Makefile target `make discover` (`OFFLINE=1` for no network); `gate-1` also runs ruff and the discovery tests.
 
+## Decisions (Phase 2)
+
+- **Every chunk is measured exactly as the model sees it:** the prefix counts toward the budget and the two special tokens are
+  included, so `count_tokens(text) <= 256` means nothing is truncated. Section chunks target 200 tokens.
+- **Lines are atomic.** A "Label: value" line is never split; a line too long to fit alone is split into sentences, and a
+  sentence still too long on word boundaries.
+- **Overlap is whole units, at most 30 tokens.** If the previous chunk's last unit is longer than 30 tokens there is no
+  overlap (a long last line is not repeated). The brief's "about 30-token tail" is read this way so no unit is ever cut.
+- **The chunk fingerprint (`chunk_cfg_hash`) covers what shapes chunk text:** template version, the size constants, the
+  embedding model name, and each fact's label and synonyms. It deliberately excludes `keywords` (they steer retrieval, not
+  text), so editing keywords does not invalidate an index. **Bump `TEMPLATE_VERSION` in `ingest/chunk.py` whenever the
+  text templates change.**
+- **Output is deterministic:** no timestamps, sorted keys, ids in natural order (`:2` before `:10`). IDs are
+  `{source_id}:fact:{fact_key}` and `{source_id}:section:{slug}:{n}`; a different title that slugs the same gets a short hash.
+- **A failed run never replaces good chunks.** The report is always written; `chunks.jsonl` only when the run is clean.
+- **`--check`** recomputes in memory and compares with the files, so CI (or the gate) can prove they are not stale.
+- **A golden file** (`tests/fixtures/chunks_golden.jsonl`) pins the exact text of the synthetic fixtures' chunks. Any change to
+  chunk text changes the embeddings, so it must be deliberate (regenerate with `UPDATE_GOLDEN=1`).
+- `config/aliases.yaml` has a second block, `amc_facts`, because the AMC page's facts need their own labels (its `aum` is
+  "Total AUM (as of end of last quarter)"). Unknown top-level blocks are ignored so Phase 4 can add its own.
+- Committed: `data/chunks.jsonl` and `data/reports/chunks.json` (small, derived, needed by Phase 3). A test fails if they are
+  stale relative to `data/processed` and the config.
+
 ## Deviations from ARCHITECTURE.md and the Phase 0 brief
 
 1. **Secrets check.** The brief's gate said `git grep -i groq_api_key` should match only settings, `.env.example` and
@@ -135,6 +193,19 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
    until they were excluded and restored from the originals.
 4. **`.gitkeep` files** keep `app/static`, `data/processed`, `data/reports`, `tests/fixtures` in git.
 5. **`fetch_model.py` defaults `HF_HUB_DISABLE_XET=1`** (see Environment findings).
+
+### Phase 2 deviations from the brief
+
+1. **The trailing-chunk merge was replaced by padding** (it could never trigger; see Findings). `MIN_TOKENS` still means
+   "a trailing chunk with fewer than 20 tokens of text gets padded".
+2. **The hash covers more and less than the brief says:** the brief hashed "the `aliases.yaml` facts block"; this one hashes
+   labels and synonyms only (not keywords) plus the template version, sizes and model name.
+3. **Extra deliverables:** `config/aliases.py` (the loader Phase 4 will extend), `common/text.py`, `--check`, `read_chunks()`,
+   and `tests/{test_text,test_aliases,test_fixtures}.py` beyond the two test modules the brief names. `make gate-2` also runs
+   ruff, those tests, and the `--check` re-run.
+4. **`MAX_TOKENS` is a constant (256) validated against the model folder**, not read from `sentence_bert_config.json`
+   (see Findings).
+5. **Overlap is whole units** (see Decisions).
 
 ### Phase 1 deviations from the brief
 
@@ -157,14 +228,19 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   Treat `docs/` as canonical from here, or keep the two in sync.
 - Phase 1: the AMC page may need fact keys beyond `FACT_KEYS`; extend the contract if so.
 - Phase 3 will need `HF_HUB_OFFLINE=1` set when serving.
-- **Phase 2:** the AMC document's facts need their own labels in `aliases.yaml` (e.g. `aum` is "Total AUM (as of end of last
-  quarter)", plus `incorporation_date`, `sponsor`, `trustee`, `managing_director`, `ceo`, `cio`, `compliance_officer`,
-  `investor_service_officer`, `address`). `launch_date` is never populated. FAQ sections are titled by the full question,
-  which already names the scheme; the glossary sections are identical across the four scheme pages.
+- Phase 2 follow-ups: FAQ chunk prefixes repeat the scheme name (the question title already names it), costing about 12
+  tokens each; harmless today. The glossary chunks are near-duplicates across the four scheme pages (only the prefix differs).
+- **Phase 3:** read chunks with `ingest.chunk.read_chunks()`; store `chunk_cfg_hash` from `data/reports/chunks.json` in the
+  collection metadata and refuse to serve if it differs from a fresh `config_hash`; embed each chunk's `text` as stored (it
+  already includes the scheme prefix); sentence-transformers 6 reports `max_seq_length` 256 via the tokenizer config.
 - **Phase 4:** definitional questions ("what is exit load?") are answered by the glossary sections, which exist on every
-  scheme page, so the single-source rule will pick whichever scores highest.
+  scheme page, so the single-source rule will pick whichever scores highest. Chunk text starts `<scheme> | <label>:`, so lead
+  the query with the scheme name. `aliases.yaml` already has `keywords` for every fact (validated lowercase and unique within
+  each block); Phase 4 adds the `schemes`, `amc` and `definitional` blocks and extends `config/aliases.py`. `launch_date` has
+  no fact chunk (never populated), so a launch-date question should end in `not_found`, not a near miss.
 - **Phase 5:** the output validator must not treat benchmark names ("Total Return Index") or the tax text ("returns are
   taxed at 20%") as performance claims. "Statement" occurs on none of the five pages, so statement questions should end in
   `not_found`. No factsheet URL exists, so performance refusals link the scheme page. FAQ answers for NAV and AUM carry
-  their own dates (e.g. "as of 05 Dec 2026"), which can differ from `scraped_at`.
+  their own dates (e.g. "as of 05 Dec 2026"), which can differ from `scraped_at`. Reuse `common.text.split_sentences`
+  (it already handles decimals, `Rs.`, `e.g.`, initials and quotes) instead of writing a second splitter.
 - `MIN_PLAUSIBLE_HTML = 20_000` (the loader's "is this a real page" floor) may need revisiting if Groww slims its pages.

@@ -1,0 +1,35 @@
+# Fact labels and vocabulary.
+#
+# Phase 2 (chunking) reads `label` and `synonyms`: they appear in the text of each fact chunk, so
+# changing them changes the chunks (and the chunk_cfg_hash). Phase 4 (retrieval) reads `keywords`
+# to recognise which fact a question asks about; keywords do NOT affect chunk text.
+# Keywords are lowercase. Phase 4 adds the `schemes`, `amc` and `definitional` blocks below.
+
+# Facts on scheme pages. Keys must be in common.models.FACT_KEYS.
+facts:
+  expense_ratio: {label: "Expense ratio", synonyms: ["total expense ratio", "TER"], keywords: ["expense ratio", "total expense ratio", "ter", "expense"]}
+  exit_load:     {label: "Exit load", synonyms: ["redemption charge"], keywords: ["exit load", "exit charge", "redemption charge", "redemption fee"]}
+  min_sip:       {label: "Minimum SIP amount", synonyms: ["min. for SIP", "minimum monthly investment"], keywords: ["minimum sip", "min sip", "sip minimum", "sip amount", "minimum monthly", "monthly investment"]}
+  min_lumpsum:   {label: "Minimum lumpsum investment", synonyms: ["min. for 1st investment", "one-time investment"], keywords: ["lumpsum", "lump sum", "one time investment", "minimum lumpsum", "minimum investment", "first investment", "min investment"]}
+  lock_in:       {label: "Lock-in period", synonyms: ["lock in"], keywords: ["lock in", "lock-in", "lockin", "lock in period"]}
+  riskometer:    {label: "Riskometer", synonyms: ["risk level", "risk rating"], keywords: ["riskometer", "risk level", "risk rating", "risk grade", "how risky"]}
+  benchmark:     {label: "Benchmark", synonyms: ["benchmark index"], keywords: ["benchmark", "benchmark index"]}
+  fund_manager:  {label: "Fund manager", synonyms: ["fund managers", "managed by"], keywords: ["fund manager", "fund managers", "managed by", "who manages"]}
+  aum:           {label: "Fund size (AUM)", synonyms: ["assets under management"], keywords: ["aum", "fund size", "assets under management"]}
+  # Not populated for schemes: the source pages contradict themselves (docs/source_schema.md).
+  # Kept so Phase 4 can recognise a launch-date question and answer "not in my sources".
+  launch_date:   {label: "Launch date", synonyms: ["inception date"], keywords: ["launch date", "launched", "inception", "start date"]}
+
+# Facts on the AMC overview page. Keys must be in common.models.AMC_FACT_KEYS. For an AMC document
+# these take precedence over `facts` (`aum` means the AMC's total AUM there, not a scheme's).
+amc_facts:
+  aum:                      {label: "Total AUM (as of end of last quarter)", synonyms: ["assets under management", "total assets managed"], keywords: ["aum", "total aum", "assets under management", "assets managed"]}
+  incorporation_date:       {label: "AMC incorporation date", synonyms: ["date of incorporation", "established"], keywords: ["incorporation", "incorporated", "established", "founded"]}
+  sponsor:                  {label: "Sponsor name", synonyms: ["sponsors"], keywords: ["sponsor", "sponsors", "promoter"]}
+  trustee:                  {label: "Trustee organisation", synonyms: ["trustee company"], keywords: ["trustee", "trustees", "trustee company"]}
+  managing_director:        {label: "Managing director (MD)", synonyms: ["MD"], keywords: ["managing director", "md"]}
+  ceo:                      {label: "CEO", synonyms: ["chief executive officer"], keywords: ["ceo", "chief executive"]}
+  cio:                      {label: "CIO", synonyms: ["chief investment officer"], keywords: ["cio", "chief investment"]}
+  compliance_officer:       {label: "Compliance officer", synonyms: [], keywords: ["compliance officer"]}
+  investor_service_officer: {label: "Investor service officer", synonyms: ["investor relations officer"], keywords: ["investor service officer", "service officer"]}
+  address:                  {label: "Address", synonyms: ["office address", "registered office"], keywords: ["address", "office address", "head office", "registered office"]}

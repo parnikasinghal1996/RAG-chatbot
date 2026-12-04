@@ -1,0 +1,73 @@
+{
+  "chunk_cfg_hash": "a0fa731be1ccfb03c3d53209f82e968d7c671d22",
+  "config": {
+    "max_tokens": 256,
+    "min_tokens": 20,
+    "overlap": 30,
+    "target_max": 200,
+    "template_version": "1",
+    "tokenizer": "all-MiniLM-L6-v2"
+  },
+  "ok": true,
+  "over_target": [],
+  "problems": [],
+  "sources": {
+    "hdfc-amc": {
+      "fact": 10,
+      "section": 6,
+      "tokens": {
+        "max": 200,
+        "mean": 76.4,
+        "min": 18
+      }
+    },
+    "hdfc-elss": {
+      "fact": 9,
+      "section": 14,
+      "tokens": {
+        "max": 170,
+        "mean": 59.0,
+        "min": 26
+      }
+    },
+    "hdfc-flexi-cap": {
+      "fact": 8,
+      "section": 14,
+      "tokens": {
+        "max": 155,
+        "mean": 56.1,
+        "min": 26
+      }
+    },
+    "hdfc-large-cap": {
+      "fact": 8,
+      "section": 14,
+      "tokens": {
+        "max": 150,
+        "mean": 54.1,
+        "min": 25
+      }
+    },
+    "hdfc-mid-cap": {
+      "fact": 8,
+      "section": 14,
+      "tokens": {
+        "max": 150,
+        "mean": 54.5,
+        "min": 25
+      }
+    }
+  },
+  "tokens": {
+    "max": 200,
+    "mean": 59.1,
+    "min": 18
+  },
+  "totals": {
+    "chunks": 105,
+    "documents": 5,
+    "fact": 43,
+    "section": 62
+  },
+  "warnings": []
+}
