@@ -3,13 +3,59 @@
 | Phase | Status | Gate result | Date | Notes |
 |---|---|---|---|---|
 | 0 Scaffold | done | `make gate-0` passed: ruff clean, 71 tests passed, `check_env` ran | 2026-12-04 | See Phase 0 log |
-| 1 Loading | not started | | | Needs groww.in (blocked in the cloud sandbox) or user-supplied HTML |
+| 1 Loading | done, one manual check pending | `make gate-1` passed: ruff clean, 227 tests, `--check` OK for all five; 3 live-page tests passed | 2026-12-04 | See Phase 1 log. **You still need to spot-check the values** (table below) |
 | 2 Chunking | not started | | | |
 | 3 Embedding | not started | | | |
 | 4 Retrieval | not started | | | |
 | 5 Guardrails + Generation | not started | | | Live smoke test needs api.groq.com and `GROQ_API_KEY` |
 | 6 API + UI | not started | | | |
 | 7 Eval + Hardening | not started | | | |
+
+## Phase 1 log (2026-12-04)
+
+**Built:** `ingest/{sources,fetch,normalize,field_map,denylist,extract,load}.py`, `scripts/discover_source.py`,
+`docs/source_schema.md`, synthetic page builders and fixtures, and five test modules. The five processed
+documents are in `data/processed/`, the report in `data/reports/load.json`, and the raw snapshots (2.2 MB, git-ignored) in
+`data/raw/`.
+
+**Exit gate (`make gate-1`):**
+- [x] `docs/source_schema.md` completed: structure, where each fact lives, the traps, what was dropped.
+- [x] Five `data/processed/*.json` pass `validate_doc`; `data/reports/load.json` shows no problems.
+- [x] No CAGR or XIRR text anywhere in `data/processed` (`grep -il "cagr\|xirr"` returns nothing). A broader grep matches
+      only the *names* of dropped items in each file's `dropped` field (e.g. "glossary: Annualised returns"); section
+      text, titles and facts are clean.
+- [x] Tests: 227 across the five Phase 1 modules (298 in the full offline suite), plus 3 live-page tests
+      (`make test-network`) that passed against the real site.
+- [x] Mutation spot-check: 16 deliberate mistakes (stale manager, wrong riskometer, denylist off, robots ignored, wrong
+      redirect followed, bad docs written, ...) were each caught by at least one test.
+- [ ] **Manual spot-check against the live pages: not done by a human.** The automated cross-check compares each JSON
+      value with what the same page renders, and agreed on every comparable fact on all five pages. Please confirm
+      these in a browser (scraped 2026-12-04):
+
+| Scheme | Expense ratio | Min SIP | Lock-in | Exit load |
+|---|---|---|---|---|
+| HDFC Large Cap Fund Direct Growth | 0.98% | ₹100 | none shown | Exit load of 1% if redeemed within 1 year |
+| HDFC Flexi Cap Direct Plan Growth | 0.74% | ₹100 | none shown | Exit load of 1% if redeemed within 1 year |
+| HDFC ELSS Tax Saver Fund Direct Plan Growth | 1.18% | ₹500 | 3 years | Nil |
+| HDFC Mid Cap Fund Direct Growth | 0.73% | ₹100 | none shown | Exit load of 1% if redeemed within 1 year. |
+
+Mid Cap also: riskometer Very High, benchmark NIFTY Midcap 150 Total Return Index, managers Chirag Setalvad and
+Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 10 Dec 1999.
+
+**Findings from discovery** (full detail in `docs/source_schema.md`):
+- The static HTML of all five pages already carries everything (a `__NEXT_DATA__` JSON block, an ld+json FAQ block, and a
+  rendered glossary), so no browser rendering was needed. HTTP 200, no redirects, no bot challenge. `robots.txt` does not
+  restrict any of the five URLs.
+- **The pages contradict themselves in places.** The top-level `fund_manager` field is stale (names managers not on the
+  page); `nfo_risk` is a launch-time label ("Moderately High") while the page shows "Very High Risk"; the rendered "About"
+  paragraph states the AMC's AUM and incorporation date as if they were the scheme's; `launch_date` disagrees with the
+  About text. None of these is read; the extractor uses what the page displays.
+- The Flexi Cap manager check initially looked like a mismatch; it was my check's 40-line window, not the data. The DOM
+  layer now reads the manager cards, so this is verified automatically on every load.
+- No page mentions statements, so "How to download capital-gains statement?" will find nothing. No page links to a
+  factsheet (the SID link and `sid_url` are the AMC's website root).
+
+**Environment:** `groww.in` was added to the Default environment's allowed hosts (approval requested and given).
 
 ## Phase 0 log (2026-12-04)
 
@@ -53,6 +99,26 @@
   `transformers` was added as a direct dependency (scripts and tests import its tokenizer).
   `requirements-playwright.txt` is unpinned because Playwright is not installed yet.
 
+## Decisions (Phase 1)
+
+- **Facts come from the page JSON, then the rendered page.** Every fact records its origin in `provenance`. The DOM is
+  always read too, to cross-check the JSON; mismatches are reported in `data/reports/load.json` and printed, but do not
+  fail the load. Forcing `--strategy dom` reproduces identical facts on all five real pages (tested), so the fallback is real.
+- **A wrong fact is worse than a missing one.** Facts the page contradicts itself on are omitted, not guessed
+  (scheme `launch_date`; `lock_in` on non-ELSS pages).
+- **Kept on purpose:** the tax text ("returns are taxed at 20%") and the benchmark names ("Total Return Index").
+- **Sections added beyond the brief's list:** FAQ items (titled by their question, returns item dropped) and the glossary
+  ("Understand terms: ..."), which exists only in the rendered HTML. The glossary is what will answer "what is exit load?".
+- **Redirects must stay on the same page** (stricter than "must be on the allowlist"): a redirect from one scheme's URL to
+  another allowlisted page would otherwise save the wrong content under the wrong id.
+- **Failing sources are never written, and existing good files are never overwritten by a failed run.** The report is
+  always written.
+- **Committed vs ignored:** `data/processed/` and `data/reports/` are committed (small, derived, needed by later phases);
+  `data/raw/` stays git-ignored because it holds Groww's page HTML. The processed documents do contain excerpts of Groww's
+  text (FAQ, glossary), so keep the repository private.
+- New contract pieces: `AMC_FACT_KEYS`; `REQUIRED_FACTS["amc"]` is now `["aum"]`; errors `FetchError` and `RobotsDisallowed`.
+- New Makefile target `make discover` (`OFFLINE=1` for no network); `gate-1` also runs ruff and the discovery tests.
+
 ## Deviations from ARCHITECTURE.md and the Phase 0 brief
 
 1. **Secrets check.** The brief's gate said `git grep -i groq_api_key` should match only settings, `.env.example` and
@@ -70,6 +136,19 @@
 4. **`.gitkeep` files** keep `app/static`, `data/processed`, `data/reports`, `tests/fixtures` in git.
 5. **`fetch_model.py` defaults `HF_HUB_DISABLE_XET=1`** (see Environment findings).
 
+### Phase 1 deviations from the brief
+
+1. **robots.txt is matched by a small RFC 9309 matcher, not `urllib.robotparser`.** The standard-library parser ignores
+   the `*` and `$` wildcards, and groww.in's file uses both (`Disallow: /mutual-funds/compare/*`,
+   `Allow: /mutual-funds/compare$`). A test caught this. For the five fixed URLs it made no practical difference, but a
+   parser that silently misses wildcard rules would defeat the check.
+2. **The optional Playwright renderer (`ingest/render.py`) was not built.** Not needed: the static HTML carries the data.
+   `--strategy playwright` is accepted by the command line and refused up front with a clear message.
+3. **Extra module `ingest/normalize.py`** (formatters shared by the field map and the extractor).
+4. **The JSON-versus-page cross-check** and the **same-page redirect rule** are additions (see Decisions).
+5. **`make gate-1` also runs ruff and `tests/test_discover.py`**, on top of the four test modules the brief lists.
+6. **Manual spot-check** is listed above for you to complete; I could not do a human-eyes check.
+
 ## Parking lot
 
 - `LLM_ROUTER` exists in settings but is not implemented in v0.1 (documented in `.env.example`).
@@ -78,3 +157,14 @@
   Treat `docs/` as canonical from here, or keep the two in sync.
 - Phase 1: the AMC page may need fact keys beyond `FACT_KEYS`; extend the contract if so.
 - Phase 3 will need `HF_HUB_OFFLINE=1` set when serving.
+- **Phase 2:** the AMC document's facts need their own labels in `aliases.yaml` (e.g. `aum` is "Total AUM (as of end of last
+  quarter)", plus `incorporation_date`, `sponsor`, `trustee`, `managing_director`, `ceo`, `cio`, `compliance_officer`,
+  `investor_service_officer`, `address`). `launch_date` is never populated. FAQ sections are titled by the full question,
+  which already names the scheme; the glossary sections are identical across the four scheme pages.
+- **Phase 4:** definitional questions ("what is exit load?") are answered by the glossary sections, which exist on every
+  scheme page, so the single-source rule will pick whichever scores highest.
+- **Phase 5:** the output validator must not treat benchmark names ("Total Return Index") or the tax text ("returns are
+  taxed at 20%") as performance claims. "Statement" occurs on none of the five pages, so statement questions should end in
+  `not_found`. No factsheet URL exists, so performance refusals link the scheme page. FAQ answers for NAV and AUM carry
+  their own dates (e.g. "as of 05 Dec 2026"), which can differ from `scraped_at`.
+- `MIN_PLAUSIBLE_HTML = 20_000` (the loader's "is this a real page" floor) may need revisiting if Groww slims its pages.

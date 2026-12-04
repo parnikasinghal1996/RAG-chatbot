@@ -11,7 +11,7 @@ NOT_IMPL = echo "not implemented yet (phase $(1))"; exit 1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup check-env load chunk embed ingest check-retrieval serve eval smoke-llm refresh \
+.PHONY: help setup check-env load discover chunk embed ingest check-retrieval serve eval smoke-llm refresh \
 	test test-network lint gate-0 gate-1 gate-2 gate-3 gate-4 gate-5 gate-6 gate-7
 
 help: ## Show targets
@@ -25,9 +25,11 @@ setup: ## Create venv, install dependencies, cache the embedding model
 check-env: ## Which required hosts are reachable; is a Groq key set
 	$(PY) scripts/check_env.py
 
-# Phase 1 will run: $(PY) -m ingest.load $(if $(OFFLINE),--offline,)
 load: ## Phase 1: load the five allowlisted pages (OFFLINE=1 re-parses data/raw)
-	@$(call NOT_IMPL,1)
+	$(PY) -m ingest.load $(if $(OFFLINE),--offline,)
+
+discover: ## Phase 1: analyse the pages and refresh docs/source_schema.md (OFFLINE=1: no network)
+	$(PY) scripts/discover_source.py --all $(if $(OFFLINE),--offline,)
 
 chunk: ## Phase 2: chunk processed docs
 	@$(call NOT_IMPL,2)
@@ -66,8 +68,10 @@ gate-0: ## Phase 0 exit gate
 	$(PYTEST) -q
 	$(PY) scripts/check_env.py
 
-gate-1:
-	@$(call NOT_IMPL,1)
+gate-1: ## Phase 1 exit gate
+	$(RUFF) check .
+	$(PYTEST) tests/test_sources.py tests/test_fetch.py tests/test_extract.py tests/test_load.py tests/test_discover.py -q
+	$(PY) -m ingest.load --check
 
 gate-2:
 	@$(call NOT_IMPL,2)

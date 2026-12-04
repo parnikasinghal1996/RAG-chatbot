@@ -1,0 +1,115 @@
+{
+  "category": "Flexi Cap",
+  "dropped": [
+    "analysis",
+    "faq: What kind of returns does HDFC Flexi Cap Direct Plan Growth provide?",
+    "glossary: Absolute returns",
+    "glossary: Annualised returns",
+    "meta_desc",
+    "peerComparison",
+    "return_stats",
+    "simple_return",
+    "sip_return",
+    "stats"
+  ],
+  "extractor": "next_data",
+  "facts": {
+    "aum": "₹1,10,441.27 Cr",
+    "benchmark": "NIFTY 500 Total Return Index",
+    "exit_load": "Exit load of 1% if redeemed within 1 year",
+    "expense_ratio": "0.74%",
+    "fund_manager": "Dhruv Muchhal, Amit Ganatra",
+    "min_lumpsum": "₹100",
+    "min_sip": "₹100",
+    "riskometer": "Very High"
+  },
+  "factsheet_url": null,
+  "page_type": "scheme",
+  "provenance": {
+    "aum": "next_data:mfServerSideData.aum",
+    "benchmark": "next_data:mfServerSideData.benchmark_name",
+    "exit_load": "next_data:mfServerSideData.exit_load",
+    "expense_ratio": "next_data:mfServerSideData.expense_ratio",
+    "fund_manager": "next_data:mfServerSideData.fund_manager_details[*].person_name",
+    "min_lumpsum": "next_data:mfServerSideData.min_investment_amount",
+    "min_sip": "next_data:mfServerSideData.min_sip_investment",
+    "riskometer": "next_data:mfServerSideData.return_stats[0].risk",
+    "scheme_name": "next_data:mfServerSideData.scheme_name",
+    "section:Can I invest in SIP and Lump Sum of HDFC Flexi Cap Direct Plan Growth?": "ld+json:FAQPage",
+    "section:Exit load, stamp duty and tax": "next_data:exit_load,stamp_duty,category_info.tax_impact",
+    "section:How much expense ratio is charged by HDFC Flexi Cap Direct Plan Growth?": "ld+json:FAQPage",
+    "section:How to Invest in HDFC Flexi Cap Direct Plan Growth?": "ld+json:FAQPage",
+    "section:How to Redeem HDFC Flexi Cap Direct Plan Growth?": "ld+json:FAQPage",
+    "section:Investment objective": "next_data:description",
+    "section:Minimum investments": "facts",
+    "section:Understand terms: Exit load": "dom:h2+h5/p",
+    "section:Understand terms: Expense ratio": "dom:h2+h5/p",
+    "section:Understand terms: Stamp duty": "dom:h2+h5/p",
+    "section:Understand terms: Tax": "dom:h2+h5/p",
+    "section:What is the AUM of HDFC Flexi Cap Direct Plan Growth?": "ld+json:FAQPage",
+    "section:What is the NAV of HDFC Flexi Cap Direct Plan Growth?": "ld+json:FAQPage",
+    "section:What is the PE and PB ratio of HDFC Flexi Cap Direct Plan Growth?": "ld+json:FAQPage"
+  },
+  "scheme_name": "HDFC Flexi Cap Direct Plan Growth",
+  "scraped_at": "2026-12-04",
+  "sections": [
+    {
+      "text": "The scheme seeks to generate capital appreciation / income from a portfolio, predominantly invested in equity & equity related instruments.",
+      "title": "Investment objective"
+    },
+    {
+      "text": "Min. for 1st investment: ₹100\nMin. for 2nd investment: ₹100\nMin. for SIP: ₹100",
+      "title": "Minimum investments"
+    },
+    {
+      "text": "Exit load: Exit load of 1% if redeemed within 1 year\nStamp duty on investment: 0.005% (from July 1st, 2020)\nTax implication: If you redeem within one year, returns are taxed at 20%. If you redeem after one year, returns exceeding Rs 1.25 lakh in a financial year are taxed at 12.5%.",
+      "title": "Exit load, stamp duty and tax"
+    },
+    {
+      "text": "You can easily invest in HDFC Flexi Cap Direct Plan Growth in a hassle-free manner on Groww. The process is extremely simple, quick and completely paperless. Invest in a few minutes with the following steps:\nLog on to your Groww account\nSearch for HDFC Flexi Cap Direct Plan Growth from the search box\nIn order to invest, you will have to complete all the KYC formalities which are completely online and paperless and take a few minutes to complete\nOnce you are done with that, you can start investing in HDFC Flexi Cap Direct Plan Growth as SIP or lumpsum as per your investment objective and risk tolerance",
+      "title": "How to Invest in HDFC Flexi Cap Direct Plan Growth?"
+    },
+    {
+      "text": "The term Expense Ratio used for HDFC Flexi Cap Direct Plan Growth or any other mutual fund is the annual charges one needs to pay to the Mutual Fund company for managing your investments in that fund. The Expense Ratio of HDFC Flexi Cap Direct Plan Growth is 0.74% as of 05 Dec 2026...",
+      "title": "How much expense ratio is charged by HDFC Flexi Cap Direct Plan Growth?"
+    },
+    {
+      "text": "The AUM, short for Assets Under Management of HDFC Flexi Cap Direct Plan Growth is ₹1,10,441.27Cr as of 05 Dec 2026.",
+      "title": "What is the AUM of HDFC Flexi Cap Direct Plan Growth?"
+    },
+    {
+      "text": "If you want to sell your HDFC Flexi Cap Direct Plan Growth holdings, go to your holding on the app or web and simply click on it. You will get two options - redeem & invest more; click on redeem and enter your desired amount or if you wish to redeem the entire holding amount then select the 'redeem all' checkbox.",
+      "title": "How to Redeem HDFC Flexi Cap Direct Plan Growth?"
+    },
+    {
+      "text": "You can select either SIP or Lumpsum investment of HDFC Flexi Cap Direct Plan Growth based on your investment objective and risk tolerance.",
+      "title": "Can I invest in SIP and Lump Sum of HDFC Flexi Cap Direct Plan Growth?"
+    },
+    {
+      "text": "The NAV of HDFC Flexi Cap Direct Plan Growth is ₹2,438.96 as of 04 Dec 2026.",
+      "title": "What is the NAV of HDFC Flexi Cap Direct Plan Growth?"
+    },
+    {
+      "text": "The PE ratio ratio of HDFC Flexi Cap Direct Plan Growth is determined by dividing the market price by its earnings per share and the PB ratio of the same is evaluated by dividing the stock price per share by its book value per share (BVPS).",
+      "title": "What is the PE and PB ratio of HDFC Flexi Cap Direct Plan Growth?"
+    },
+    {
+      "text": "A fee payable to a mutual fund house for managing your mutual fund investments. It is the total percentage of a company's fund assets used for administrative, management, advertising, and other expenses.",
+      "title": "Understand terms: Expense ratio"
+    },
+    {
+      "text": "A percentage of your capital gains payable to the government upon exiting your mutual fund investments. Taxation is categorized as long-term capital gains (LTCG) and short-term capital gains (STCG) depending on your holding period and the type of fund.",
+      "title": "Understand terms: Tax"
+    },
+    {
+      "text": "A fee payable to a mutual fund house for exiting a fund (fully or partially) before the completion of a specified period from the date of investment.",
+      "title": "Understand terms: Exit load"
+    },
+    {
+      "text": "A form of tax payable for the purchase or sale of an asset or security.",
+      "title": "Understand terms: Stamp duty"
+    }
+  ],
+  "source_id": "hdfc-flexi-cap",
+  "source_url": "https://groww.in/mutual-funds/hdfc-equity-fund-direct-growth"
+}

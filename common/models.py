@@ -23,11 +23,24 @@ FACT_KEYS: list[str] = [
     "benchmark",
     "fund_manager",
     "aum",
-    "launch_date",
+    "launch_date",  # not populated for schemes: the source pages contradict themselves (Phase 1)
+]
+# Facts that only exist on the AMC overview page. "aum" there means the AMC's total AUM.
+AMC_FACT_KEYS: list[str] = [
+    "aum",
+    "incorporation_date",
+    "sponsor",
+    "trustee",
+    "managing_director",
+    "ceo",
+    "cio",
+    "compliance_officer",
+    "investor_service_officer",
+    "address",
 ]
 REQUIRED_FACTS: dict[str, list[str]] = {
     "scheme": ["expense_ratio", "exit_load", "min_sip", "riskometer", "benchmark"],
-    "amc": [],
+    "amc": ["aum"],
 }
 ELSS_EXTRA_REQUIRED: list[str] = ["lock_in"]  # applies when source_id == "hdfc-elss"
 

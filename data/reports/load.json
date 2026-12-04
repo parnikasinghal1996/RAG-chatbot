@@ -1,0 +1,201 @@
+{
+  "ok": true,
+  "sources": {
+    "hdfc-amc": {
+      "crosscheck": {
+        "address": "no-dom",
+        "aum": "ok",
+        "ceo": "ok",
+        "cio": "ok",
+        "compliance_officer": "ok",
+        "incorporation_date": "ok",
+        "investor_service_officer": "ok",
+        "managing_director": "ok",
+        "sponsor": "ok",
+        "trustee": "ok"
+      },
+      "dropped": [
+        "amc_scheme_listing"
+      ],
+      "extractor": "next_data",
+      "facts_found": [
+        "address",
+        "aum",
+        "ceo",
+        "cio",
+        "compliance_officer",
+        "incorporation_date",
+        "investor_service_officer",
+        "managing_director",
+        "sponsor",
+        "trustee"
+      ],
+      "missing": [],
+      "notes": [],
+      "problems": [],
+      "scraped_at": "2026-12-04",
+      "sections": 3
+    },
+    "hdfc-elss": {
+      "crosscheck": {
+        "aum": "ok",
+        "benchmark": "ok",
+        "exit_load": "ok",
+        "expense_ratio": "ok",
+        "fund_manager": "ok",
+        "lock_in": "ok",
+        "min_lumpsum": "ok",
+        "min_sip": "ok",
+        "riskometer": "ok"
+      },
+      "dropped": [
+        "analysis",
+        "faq: What kind of returns does HDFC ELSS Tax Saver Fund Direct Plan Growth provide?",
+        "glossary: Absolute returns",
+        "glossary: Annualised returns",
+        "meta_desc",
+        "return_stats",
+        "simple_return",
+        "sip_return",
+        "stats"
+      ],
+      "extractor": "next_data",
+      "facts_found": [
+        "aum",
+        "benchmark",
+        "exit_load",
+        "expense_ratio",
+        "fund_manager",
+        "lock_in",
+        "min_lumpsum",
+        "min_sip",
+        "riskometer"
+      ],
+      "missing": [],
+      "notes": [],
+      "problems": [],
+      "scraped_at": "2026-12-04",
+      "sections": 14
+    },
+    "hdfc-flexi-cap": {
+      "crosscheck": {
+        "aum": "ok",
+        "benchmark": "ok",
+        "exit_load": "ok",
+        "expense_ratio": "ok",
+        "fund_manager": "ok",
+        "min_lumpsum": "ok",
+        "min_sip": "ok",
+        "riskometer": "ok"
+      },
+      "dropped": [
+        "analysis",
+        "faq: What kind of returns does HDFC Flexi Cap Direct Plan Growth provide?",
+        "glossary: Absolute returns",
+        "glossary: Annualised returns",
+        "meta_desc",
+        "peerComparison",
+        "return_stats",
+        "simple_return",
+        "sip_return",
+        "stats"
+      ],
+      "extractor": "next_data",
+      "facts_found": [
+        "aum",
+        "benchmark",
+        "exit_load",
+        "expense_ratio",
+        "fund_manager",
+        "min_lumpsum",
+        "min_sip",
+        "riskometer"
+      ],
+      "missing": [],
+      "notes": [],
+      "problems": [],
+      "scraped_at": "2026-12-04",
+      "sections": 14
+    },
+    "hdfc-large-cap": {
+      "crosscheck": {
+        "aum": "ok",
+        "benchmark": "ok",
+        "exit_load": "ok",
+        "expense_ratio": "ok",
+        "fund_manager": "ok",
+        "min_lumpsum": "ok",
+        "min_sip": "ok",
+        "riskometer": "ok"
+      },
+      "dropped": [
+        "analysis",
+        "faq: What kind of returns does HDFC Large Cap Fund Direct Growth provide?",
+        "glossary: Absolute returns",
+        "glossary: Annualised returns",
+        "meta_desc",
+        "peerComparison",
+        "return_stats",
+        "simple_return",
+        "sip_return",
+        "stats"
+      ],
+      "extractor": "next_data",
+      "facts_found": [
+        "aum",
+        "benchmark",
+        "exit_load",
+        "expense_ratio",
+        "fund_manager",
+        "min_lumpsum",
+        "min_sip",
+        "riskometer"
+      ],
+      "missing": [],
+      "notes": [],
+      "problems": [],
+      "scraped_at": "2026-12-04",
+      "sections": 14
+    },
+    "hdfc-mid-cap": {
+      "crosscheck": {
+        "aum": "ok",
+        "benchmark": "ok",
+        "exit_load": "ok",
+        "expense_ratio": "ok",
+        "fund_manager": "ok",
+        "min_lumpsum": "ok",
+        "min_sip": "ok",
+        "riskometer": "ok"
+      },
+      "dropped": [
+        "analysis",
+        "faq: What kind of returns does HDFC Mid Cap Fund Direct Growth provide?",
+        "glossary: Absolute returns",
+        "glossary: Annualised returns",
+        "meta_desc",
+        "peerComparison",
+        "return_stats",
+        "simple_return",
+        "sip_return",
+        "stats"
+      ],
+      "extractor": "next_data",
+      "facts_found": [
+        "aum",
+        "benchmark",
+        "exit_load",
+        "expense_ratio",
+        "fund_manager",
+        "min_lumpsum",
+        "min_sip",
+        "riskometer"
+      ],
+      "missing": [],
+      "notes": [],
+      "problems": [],
+      "scraped_at": "2026-12-04",
+      "sections": 14
+    }
+  }
+}

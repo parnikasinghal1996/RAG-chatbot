@@ -11,6 +11,14 @@ class SourceNotAllowed(AppError):
     """A URL outside the five-page allowlist was requested or reached."""
 
 
+class FetchError(AppError):
+    """A page or robots.txt could not be fetched (transport failure, bad status, redirect loop)."""
+
+
+class RobotsDisallowed(FetchError):
+    """robots.txt disallows fetching the requested page, so it must not be fetched."""
+
+
 class ExtractionError(AppError):
     """A page could not be parsed into the expected structure."""
 
