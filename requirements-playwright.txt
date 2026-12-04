@@ -1,0 +1,4 @@
+# Optional: Phase 1 fallback renderer and Phase 6 browser smoke test.
+# Not installed yet; pin the exact version here when it first is.
+# After installing run: playwright install chromium   (not needed in the cloud sandbox)
+playwright

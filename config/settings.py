@@ -1,0 +1,84 @@
+"""Phase 0: typed, env-driven settings (ARCHITECTURE section 7).
+
+This is the only module that reads the environment. Everything else calls ``get_settings()``.
+Relative paths are resolved against the project root so the app behaves the same from any
+working directory.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        # "GROQ_API_KEY=" in .env.example must mean "not set", not an empty secret.
+        env_ignore_empty=True,
+    )
+
+    # --- LLM (Groq) ---
+    groq_api_key: SecretStr | None = None
+    groq_model: str = "qwen/qwen3.8-27b"
+    llm_extra_params: dict[str, Any] = Field(default_factory=dict)
+    llm_timeout_s: float = Field(default=15, gt=0)
+    allow_no_llm: bool = False
+    llm_router: bool = False  # optional LLM intent classifier; not implemented in v0.1
+
+    # --- Embeddings and vector store ---
+    embed_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    embed_model_path: Path = PROJECT_ROOT / "models" / "all-MiniLM-L6-v2"
+    chroma_path: Path = PROJECT_ROOT / "data" / "chroma"
+    collection: str = "hdfc_mf_faq"
+
+    # --- Retrieval ---
+    top_k: int = Field(default=4, ge=1)
+    min_sim: float = Field(default=0.35, ge=0, le=1)
+
+    # --- API ---
+    max_query_chars: int = Field(default=300, ge=1)
+    rate_limit_per_min: int = Field(default=20, ge=1)
+
+    # --- Diagnostics ---
+    debug: bool = False
+    log_queries: bool = False
+
+    @field_validator("embed_model_path", "chroma_path")
+    @classmethod
+    def _anchor_to_project_root(cls, value: Path) -> Path:
+        return value if value.is_absolute() else PROJECT_ROOT / value
+
+    # Derived data locations shared by the offline phases.
+    @property
+    def data_dir(self) -> Path:
+        return PROJECT_ROOT / "data"
+
+    @property
+    def raw_dir(self) -> Path:
+        return self.data_dir / "raw"
+
+    @property
+    def processed_dir(self) -> Path:
+        return self.data_dir / "processed"
+
+    @property
+    def reports_dir(self) -> Path:
+        return self.data_dir / "reports"
+
+    @property
+    def chunks_path(self) -> Path:
+        return self.data_dir / "chunks.jsonl"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

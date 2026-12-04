@@ -1,0 +1,10 @@
+line-length = 100
+target-version = "py311"
+# docs/ holds Markdown copies of the plan; ruff would otherwise reformat their code fences.
+extend-exclude = [".venv", "models", "data", "docs"]
+
+[format]
+exclude = ["*.md"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B"]

@@ -1,0 +1,15 @@
+# environment and secrets
+.venv/
+.env
+
+# large or derived local artifacts
+models/
+data/raw/
+data/chroma/
+
+# python / tooling caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage

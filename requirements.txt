@@ -1,0 +1,20 @@
+# Direct dependencies, pinned from the first successful install (Python 3.11).
+# Transitive dependencies are left to pip so the file stays portable across platforms.
+#
+# torch: the default Linux wheel from PyPI pulls CUDA libraries (several GB). For a small
+# CPU-only install, run this first (needs download.pytorch.org):
+#   pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+sentence-transformers==6.3.0
+transformers==5.26.0
+chromadb==1.5.9  # pinned deliberately: the cosine-space configuration API differs across versions
+groq==1.7.0
+fastapi==0.165.1
+uvicorn==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+httpx==0.29.0
+beautifulsoup4==4.15.0
+lxml==6.2.1
+PyYAML==6.0.4
+numpy==2.4.6

@@ -1,0 +1,88 @@
+# HDFC MF FAQ Assistant. Recipe lines are indented with TABs.
+SHELL := /bin/bash
+VENV ?= .venv
+PY ?= $(VENV)/bin/python
+PYTEST ?= $(PY) -m pytest
+RUFF ?= $(PY) -m ruff
+BOOTSTRAP_PY ?= $(shell command -v python3.11 || command -v python3)
+OFFLINE ?=
+
+NOT_IMPL = echo "not implemented yet (phase $(1))"; exit 1
+
+.DEFAULT_GOAL := help
+
+.PHONY: help setup check-env load chunk embed ingest check-retrieval serve eval smoke-llm refresh \
+	test test-network lint gate-0 gate-1 gate-2 gate-3 gate-4 gate-5 gate-6 gate-7
+
+help: ## Show targets
+	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
+
+setup: ## Create venv, install dependencies, cache the embedding model
+	$(BOOTSTRAP_PY) -m venv $(VENV)
+	$(PY) -m pip install --disable-pip-version-check -r requirements.txt -r requirements-dev.txt
+	$(PY) scripts/fetch_model.py
+
+check-env: ## Which required hosts are reachable; is a Groq key set
+	$(PY) scripts/check_env.py
+
+# Phase 1 will run: $(PY) -m ingest.load $(if $(OFFLINE),--offline,)
+load: ## Phase 1: load the five allowlisted pages (OFFLINE=1 re-parses data/raw)
+	@$(call NOT_IMPL,1)
+
+chunk: ## Phase 2: chunk processed docs
+	@$(call NOT_IMPL,2)
+
+embed: ## Phase 3: embed chunks into ChromaDB
+	@$(call NOT_IMPL,3)
+
+ingest: load chunk embed ## Phases 1-3 in order
+
+check-retrieval: ## Phase 4: retrieval golden check
+	@$(call NOT_IMPL,4)
+
+serve: ## Phase 6: run the API and UI
+	@$(call NOT_IMPL,6)
+
+eval: ## Phase 7: golden-set evaluation
+	@$(call NOT_IMPL,7)
+
+smoke-llm: ## Phase 5: live Groq smoke test (needs GROQ_API_KEY)
+	@$(call NOT_IMPL,5)
+
+refresh: ingest eval ## Reload data, rebuild the index, re-run the evaluation
+
+test: ## Run the offline test suite
+	$(PYTEST) -q
+
+test-network: ## Also run tests marked 'network'
+	$(PYTEST) -q --run-network
+
+lint: ## ruff lint and format check
+	$(RUFF) check .
+	$(RUFF) format --check .
+
+gate-0: ## Phase 0 exit gate
+	$(RUFF) check .
+	$(PYTEST) -q
+	$(PY) scripts/check_env.py
+
+gate-1:
+	@$(call NOT_IMPL,1)
+
+gate-2:
+	@$(call NOT_IMPL,2)
+
+gate-3:
+	@$(call NOT_IMPL,3)
+
+gate-4:
+	@$(call NOT_IMPL,4)
+
+gate-5:
+	@$(call NOT_IMPL,5)
+
+gate-6:
+	@$(call NOT_IMPL,6)
+
+gate-7:
+	@$(call NOT_IMPL,7)
