@@ -76,10 +76,12 @@
   4. *Real latency* (the target is a median of 3 s or less).
   5. *The model on off-topic questions that name a scheme* ("Recipe for HDFC Large Cap Fund"): the router and the validator are
      the backstops, and they have only been tested against scripted models.
-- **To finish it:** either add the key as a network secret for `api.groq.com` in the cloud environment's settings (the
-  environment menu, Edit, Network secrets) and start a new session on that environment, giving `GROQ_API_KEY` any placeholder
-  value for the run (the proxy replaces the header; the client only needs a non-empty value); or, on your own machine, put the key
-  in `.env` (git-ignored). Then run `make smoke-llm` and `python scripts/check_pipeline.py --live`.
+- **To finish it:** the key has to reach the process that runs the code. Either add it as a network secret for `api.groq.com` in
+  the cloud environment's settings (the environment menu, Edit, Network secrets; the environment documentation says a new session
+  picks it up, and I have not confirmed that a session already running does), giving `GROQ_API_KEY` any placeholder value for the
+  run (the proxy replaces the header; the client only needs a non-empty value); or, wherever you have a copy of the project, put
+  the key in `.env` (git-ignored). Then run `make smoke-llm` and `python scripts/check_pipeline.py --live`. A new cloud session
+  starts without this code unless the repository is pushed first (see the first item in the parking lot).
 
 **Findings:**
 - **The brief's phone pattern misses spaced numbers.** `[6-9]\d{9}` does not match "+91 98765 43210", which the brief's own test
@@ -594,6 +596,10 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 
 ## Parking lot
 
+- **This repository has no git remote** (`git remote` prints nothing), so the six phase branches exist only in the container
+  this session runs in. Cloud containers are reclaimed after a period of inactivity, and a new session starts without this code.
+  Push the branches to a repository you own (one branch per phase, `phase-0-scaffold` to `phase-5-guardrails-generation`) before
+  relying on them. Nothing has been pushed anywhere.
 - `LLM_ROUTER` exists in settings but is not implemented in v0.1 (documented in `.env.example`).
 - Add warning and error log levels when a phase needs them.
 - `docs/` holds copies of `PRD.md`, `ARCHITECTURE.md` and `implementation/`; the originals remain in `/home/user`.
