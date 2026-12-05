@@ -7,11 +7,13 @@ from datetime import date
 
 from common.corpus import CorpusInfo
 from common.models import (
+    ChatResponse,
     Chunk,
     ChunkMeta,
     QueryPrep,
     RetrievalResult,
     RetrievedChunk,
+    SourceRef,
 )
 from config.aliases import load_aliases
 from ingest.sources import SOURCES
@@ -34,6 +36,62 @@ class FakeLLM:
         if isinstance(item, BaseException):
             raise item
         return item
+
+
+class CheckedLLM(FakeLLM):
+    """A ``FakeLLM`` that also answers the start-up check (``check_model``), as ``GroqLLM`` does:
+    it returns the model ids, or raises ``check_error`` (a ``LLMUnavailable``) if there is one."""
+
+    def __init__(
+        self,
+        *script: str | BaseException,
+        models: Sequence[str] = ("synthetic-model",),
+        check_error: BaseException | None = None,
+        default: str | BaseException = "",
+    ) -> None:
+        super().__init__(*script, default=default)
+        self.models = tuple(models)
+        self.check_error = check_error
+        self.checks = 0
+
+    def check_model(self) -> tuple[str, ...]:
+        self.checks += 1
+        if self.check_error is not None:
+            raise self.check_error
+        return self.models
+
+
+class FakePipeline:
+    """Stands in for ``Pipeline`` in API tests: each call takes the next item of the script, a
+    ``ChatResponse`` (returned) or an exception (raised), then repeats ``default``. Every message
+    it is given is recorded."""
+
+    def __init__(
+        self,
+        *script: ChatResponse | BaseException,
+        default: ChatResponse | BaseException | None = None,
+    ) -> None:
+        self.script = list(script)
+        self.default = default or canned_answer()
+        self.messages: list[str] = []
+
+    def answer(self, message: str) -> ChatResponse:
+        self.messages.append(message)
+        item = self.script.pop(0) if self.script else self.default
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+def canned_answer(text: str = "The expense ratio is 9.99%.", source_id: str = "hdfc-mid-cap"):
+    """A valid ``answer`` reply citing one of the five pages (a synthetic figure)."""
+    source = SOURCES[source_id]
+    return ChatResponse(
+        type="answer",
+        message=text,
+        source=SourceRef(title=source.display_name, url=source.url),
+        last_updated=SCRAPED,
+    )
 
 
 def make_corpus(scraped: date = SCRAPED, factsheet: dict[str, str] | None = None):

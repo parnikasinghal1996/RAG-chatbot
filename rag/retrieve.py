@@ -160,6 +160,10 @@ class Retriever:
             self._collection = collection
             self._ready = True
 
+    def count(self) -> int:
+        """How many vectors the index holds right now (0 before ``warm``): for ``/api/health``."""
+        return int(self._collection.count()) if self._collection is not None else 0
+
     def _search(
         self, vector: list[float], where: dict[str, Any] | None, n_results: int
     ) -> list[RetrievedChunk]:

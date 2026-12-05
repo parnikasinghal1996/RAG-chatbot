@@ -150,7 +150,9 @@ class Pipeline:
             reasons=list(generated.reasons),
         )
         if not generated.found:
-            return composer.not_found(resolved=looked_on or retrieval.source_id)
+            # the page the question named, else the fund house: a loosely matching scheme page
+            # (the ELSS tax text for a statement question) would point the wrong way
+            return composer.not_found(resolved=looked_on)
         return composer.answer(
             generated.text, retrieval.source_id, missing_facts=retrieval.missing_facts
         )

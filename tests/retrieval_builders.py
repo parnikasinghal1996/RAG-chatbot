@@ -69,6 +69,9 @@ class FakeCollection:
         self.metadata = good_metadata() if metadata is None else metadata
         self.calls: list[dict[str, Any]] = []
 
+    def count(self) -> int:
+        return len(self.rows)
+
     def query(self, *, query_embeddings, n_results, where=None, include=None) -> dict:
         self.calls.append({"n_results": n_results, "where": where, "include": include})
         rows = [row for row in self.rows if _matches(row[0].metadata.model_dump(), where)]

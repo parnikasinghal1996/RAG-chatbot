@@ -68,6 +68,31 @@ def test_every_reply_cites_exactly_one_allowlisted_page_with_its_date_and_the_di
     assert reply.debug is None
 
 
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("invalid", MESSAGES.request_invalid.format(max=300)),
+        ("rate_limited", MESSAGES.rate_limited),
+        ("maintenance", MESSAGES.maintenance),
+    ],
+)
+def test_the_apps_own_failures_are_error_replies_with_no_source_and_no_link(reason, expected):
+    reply = COMPOSER.failure(reason)
+    assert (reply.type, reply.source, reply.last_updated) == ("error", None, None)
+    assert reply.message == expected and reply.disclaimer == DISCLAIMER
+    assert 1 <= len(split_sentences(reply.message)) <= 3 and not URL.search(reply.message)
+
+
+def test_the_invalid_message_names_the_configured_limit():
+    assert "20 characters" in COMPOSER.failure("invalid", max_chars=20).message
+    assert "{" not in COMPOSER.failure("invalid").message
+
+
+def test_an_unknown_failure_is_a_programming_error():
+    with pytest.raises(KeyError):
+        COMPOSER.failure("because")
+
+
 def test_only_a_transport_level_error_may_leave_out_the_source():
     error = COMPOSER.error()
     assert (error.type, error.source, error.last_updated) == ("error", None, None)
@@ -265,6 +290,14 @@ def test_the_ui_copy_is_what_the_prd_specifies():
     assert MESSAGES.last_updated == "Last updated from sources:"
 
 
+def test_the_phase_6_copy_is_what_the_page_and_the_api_say():
+    assert MESSAGES.request_invalid == "Please send a question of 1 to {max} characters."
+    assert MESSAGES.rate_limited.startswith("You're asking very quickly.")
+    assert MESSAGES.maintenance.startswith("The assistant is being updated")
+    assert MESSAGES.network_error.startswith("I couldn't reach the assistant.")
+    assert MESSAGES.stale_note == "This may be out of date."
+
+
 def test_the_not_found_message_starts_with_the_sentence_the_model_is_told_to_use():
     assert MESSAGES.not_found["generic"].startswith(NOT_FOUND)
 
@@ -307,6 +340,13 @@ def write(tmp_path: Path, data, name: str) -> Path:
         (lambda d: d["ui"].update(disclaimer="No advice."), "ui.disclaimer must be exactly"),
         (lambda d: d.pop("ui"), "ui must be a mapping"),
         (lambda d: d.update(error=""), "error must be a non-empty string"),
+        (lambda d: d.pop("maintenance"), "maintenance must be a non-empty string"),
+        (lambda d: d.pop("rate_limited"), "rate_limited must be a non-empty string"),
+        (lambda d: d.update(request_invalid="Up to {limit} please"), "unknown placeholder"),
+        (lambda d: d.update(rate_limited="Wait {max} seconds"), "unknown placeholder"),
+        (lambda d: d.update(maintenance="See https://example.com."), "must not contain a link"),
+        (lambda d: d["ui"].pop("network_error"), "ui.network_error must be a non-empty string"),
+        (lambda d: d["ui"].update(stale_note=""), "ui.stale_note must be a non-empty string"),
         (lambda d: d.update(pii_blocked="Blocked {kinds} {schemes}"), "unknown placeholder"),
     ],
 )

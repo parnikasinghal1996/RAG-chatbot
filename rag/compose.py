@@ -110,10 +110,15 @@ class Messages:
     pii_blocked: str
     kinds: Mapping[str, str]
     error: str
+    request_invalid: str  # Phase 6: a message the API will not take
+    rate_limited: str
+    maintenance: str
     welcome: str
     examples: tuple[str, ...]
     disclaimer: str
     last_updated: str
+    network_error: str  # the page could not reach the server
+    stale_note: str  # beside a "last updated" date more than 30 days old
 
 
 # placeholders each message may use, and sample values used to check its length
@@ -122,6 +127,7 @@ _SAMPLE = {
     "example": "Expense ratio of HDFC Mid Cap Fund?",
     "what": "the launch date or the lock-in period of HDFC ELSS Tax Saver Fund Direct Plan Growth",
     "kinds": "a PAN, a phone number and an account number",
+    "max": "300",
 }
 _ALLOWED = {
     "refusal.out_of_scope": {"schemes"},
@@ -130,6 +136,7 @@ _ALLOWED = {
     "clarify.empty": {"example"},
     "not_found.fact": {"what"},
     "pii_blocked": {"kinds"},
+    "request_invalid": {"max"},
 }
 
 
@@ -184,10 +191,15 @@ def _load_messages(path: str) -> Messages:
         pii_blocked=_message(raw.get("pii_blocked"), "pii_blocked"),
         kinds={key: _message(value, f"kinds.{key}") for key, value in kinds.items()},
         error=_message(raw.get("error"), "error"),
+        request_invalid=_message(raw.get("request_invalid"), "request_invalid"),
+        rate_limited=_message(raw.get("rate_limited"), "rate_limited"),
+        maintenance=_message(raw.get("maintenance"), "maintenance"),
         welcome=_message(ui.get("welcome"), "ui.welcome"),
         examples=tuple(examples),
         disclaimer=disclaimer,
         last_updated=_message(ui.get("last_updated"), "ui.last_updated"),
+        network_error=_message(ui.get("network_error"), "ui.network_error"),
+        stale_note=_message(ui.get("stale_note"), "ui.stale_note"),
     )
 
 
@@ -302,6 +314,20 @@ class Composer:
     def error(self, *, debug: dict[str, Any] | None = None) -> ChatResponse:
         """A transport-level failure: the one reply that carries no source."""
         return self._reply("error", self.messages.error, None, debug)
+
+    def failure(self, reason: str, *, max_chars: int = 300) -> ChatResponse:
+        """An error the web app gives itself, before or instead of running the pipeline.
+
+        ``reason`` is ``invalid`` (empty or too long a message), ``rate_limited`` or
+        ``maintenance`` (no usable index). Like ``error`` it carries no source, and it never
+        repeats anything the user sent.
+        """
+        texts = {
+            "invalid": self.messages.request_invalid.format(max=max_chars),
+            "rate_limited": self.messages.rate_limited,
+            "maintenance": self.messages.maintenance,
+        }
+        return self._reply("error", texts[reason], None, None)
 
 
 def make_composer(

@@ -49,3 +49,7 @@ class LLMRateLimited(LLMUnavailable):
 
 class CorpusError(AppError):
     """The processed documents needed to cite the sources are missing or not as expected."""
+
+
+class StartupError(AppError):
+    """The web app cannot start; the message says what to change (a key, a model id, an index)."""

@@ -365,6 +365,23 @@ def test_a_fact_with_no_page_to_look_on_cannot_be_called_missing():
     assert r.retrieve(prep).missing_facts == []
 
 
+# --- how many vectors the index holds (for /api/health) -----------------------------------
+
+
+def test_count_is_the_number_of_vectors_in_the_index():
+    r, _, _ = retriever([(fact(ELSS, "lock_in"), 0.2), (fact(MID, "min_sip"), 0.3)])
+    assert r.count() == 2
+    assert retriever([])[0].count() == 0
+
+
+def test_count_is_zero_while_there_is_no_index_to_count():
+    assert Retriever(FakeModel(), None, SETTINGS).count() == 0
+
+
+def test_count_on_the_real_index_matches_the_chunks_that_went_in(tiny_retriever):
+    assert tiny_retriever.count() == len(read_chunks(FIXTURES / "chunks_golden.jsonl"))
+
+
 # --- warming up and refusing a mismatched index ------------------------------------------
 
 

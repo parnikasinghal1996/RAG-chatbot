@@ -8,7 +8,7 @@
 
 refusal:
   advice: "I can only share facts about these schemes, not investment advice. For general learning, see the HDFC Mutual Fund page linked below."
-  performance: "I can't compare or calculate returns or performance. You can see the latest figures on the scheme page linked below."
+  performance: "I can't compare or calculate returns or performance. You can see the latest figures on the page linked below."
   out_of_scope: "I only cover {schemes}, plus the HDFC Mutual Fund overview page. For anything else, please start from the page linked below."
 
 clarify:
@@ -17,7 +17,7 @@ clarify:
   empty: "Please type a question, for example: {example}"
 
 not_found:
-  generic: "I couldn't find that in my sources. I can only answer from the HDFC Mutual Fund pages I have; the most relevant one is linked below."
+  generic: "I couldn't find that in my sources. I can only answer from the HDFC Mutual Fund pages I have; you can start from the page linked below."
   fact: "I couldn't find {what} in my sources."
 
 pii_blocked: "Your message looks like it contains personal information ({kinds}). Please don't share PAN, Aadhaar, account numbers, phone numbers, emails or OTPs. I haven't processed or stored it; please ask again without them."
@@ -33,7 +33,14 @@ kinds:
 
 error: "Something went wrong on our side. Please try again in a moment."
 
-# Interface copy (Phase 6).
+# What the web app itself says before a question reaches the pipeline (Phase 6). Each comes back
+# as an "error" reply, the one kind that carries no source link.
+#   {max}  the longest question accepted (MAX_QUERY_CHARS)
+request_invalid: "Please send a question of 1 to {max} characters."
+rate_limited: "You're asking very quickly. Please wait a moment and try again."
+maintenance: "The assistant is being updated and can't answer right now. Please try again shortly."
+
+# Interface copy (Phase 6): the web page reads it from /api/meta.
 ui:
   welcome: "Hi! Ask me factual questions about HDFC Mutual Fund schemes."
   examples:
@@ -42,3 +49,6 @@ ui:
     - "Minimum SIP for HDFC Flexi Cap Fund?"
   disclaimer: "Facts-only. No investment advice."
   last_updated: "Last updated from sources:"
+  # shown when the page cannot reach the server at all, and beside a date more than 30 days old
+  network_error: "I couldn't reach the assistant. Please check your connection and try again."
+  stale_note: "This may be out of date."

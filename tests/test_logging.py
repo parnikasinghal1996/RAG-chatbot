@@ -8,7 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from common.logging import BANNED_KEYS, LOGGER_NAME, _StderrHandler, get_logger, log_event
+from common.logging import (
+    BANNED_KEYS,
+    LOGGER_NAME,
+    _StderrHandler,
+    get_logger,
+    log_event,
+    request_id,
+)
 
 
 def last_json_line(err: str) -> dict:
@@ -75,3 +82,25 @@ def test_logger_configured_once():
     assert len([h for h in first.handlers if isinstance(h, _StderrHandler)]) == 1
     assert first.propagate is False
     assert first.level == logging.INFO
+
+
+def test_a_request_id_in_scope_is_on_every_line_and_comes_first_after_the_event(capsys):
+    token = request_id.set("abc123def456")
+    try:
+        log_event("one", a=1)
+        log_event("two")
+    finally:
+        request_id.reset(token)
+    lines = [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.strip()]
+    assert [line["request_id"] for line in lines] == ["abc123def456"] * 2
+    assert list(lines[0])[:4] == ["ts", "level", "event", "request_id"]
+
+
+def test_without_a_request_in_scope_no_id_is_logged(capsys):
+    log_event("startup")
+    assert "request_id" not in last_json_line(capsys.readouterr().err)
+
+
+def test_the_request_id_is_reserved_so_a_caller_cannot_forge_one():
+    with pytest.raises(ValueError, match="reserved"):
+        log_event("x", request_id="forged")

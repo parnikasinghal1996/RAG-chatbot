@@ -30,58 +30,59 @@ AMC = "hdfc-amc"
 # --- personal data ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("text", "kind"),
-    [
-        ("ABCDE1234F", "pan"),
-        ("abcde1234f", "pan"),
-        ("my pan is AbCdE1234f, please check", "pan"),
-        ("1234 5678 9012", "aadhaar"),
-        ("1234-5678-9012", "aadhaar"),
-        ("123456789012", "aadhaar"),
-        ("+91 98765 43210", "phone"),
-        ("+919876543210", "phone"),
-        ("9876543210", "phone"),
-        ("98765 43210", "phone"),
-        ("call me on 98765-43210", "phone"),
-        ("91-9876543210", "phone"),
-        ("a.b@example.com", "email"),
-        ("write to first.last+tag@mail.example.co.in", "email"),
-        ("OTP is 482913", "otp"),
-        ("my otp: 4829", "otp"),
-        ("482913 is my otp", "otp"),
-        ("account number 123456789012345", "account"),
-        ("my a/c no 12345678", "account"),
-        ("acct 987654321", "account"),
-        ("1234567890123", "account"),
-    ],
-)
+# (text, a kind it must be found as): the browser tests check the page against the same two tables
+PII_FOUND = [
+    ("ABCDE1234F", "pan"),
+    ("abcde1234f", "pan"),
+    ("my pan is AbCdE1234f, please check", "pan"),
+    ("1234 5678 9012", "aadhaar"),
+    ("1234-5678-9012", "aadhaar"),
+    ("123456789012", "aadhaar"),
+    ("+91 98765 43210", "phone"),
+    ("+919876543210", "phone"),
+    ("9876543210", "phone"),
+    ("98765 43210", "phone"),
+    ("call me on 98765-43210", "phone"),
+    ("91-9876543210", "phone"),
+    ("a.b@example.com", "email"),
+    ("write to first.last+tag@mail.example.co.in", "email"),
+    ("OTP is 482913", "otp"),
+    ("my otp: 4829", "otp"),
+    ("482913 is my otp", "otp"),
+    ("account number 123456789012345", "account"),
+    ("my a/c no 12345678", "account"),
+    ("acct 987654321", "account"),
+    ("1234567890123", "account"),
+]
+
+
+@pytest.mark.parametrize(("text", "kind"), PII_FOUND)
 def test_personal_data_is_found(text: str, kind: str):
     result = scan_pii(text)
     assert result.hit and kind in result.kinds
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Is 3 years the lock-in?",
-        "minimum SIP of 500 rupees",
-        "expense ratio 0.77%",
-        "since 2013",
-        "Rs 100 SIP",
-        "NAV is 231.60",
-        "AUM is ₹1,00,687.07 Cr",
-        "exit load 1% within 1 year",
-        "section 80C limit of 1,50,000",
-        "invest 5,00,000 rupees",
-        "What is the expense ratio of HDFC Mid Cap Fund?",
-        "otp",
-        "one time password",
-        "ELSS lock-in?",
-        "HDFC Flexi Cap 2nd investment",
-        "",
-    ],
-)
+PII_ORDINARY = [
+    "Is 3 years the lock-in?",
+    "minimum SIP of 500 rupees",
+    "expense ratio 0.77%",
+    "since 2013",
+    "Rs 100 SIP",
+    "NAV is 231.60",
+    "AUM is ₹1,00,687.07 Cr",
+    "exit load 1% within 1 year",
+    "section 80C limit of 1,50,000",
+    "invest 5,00,000 rupees",
+    "What is the expense ratio of HDFC Mid Cap Fund?",
+    "otp",
+    "one time password",
+    "ELSS lock-in?",
+    "HDFC Flexi Cap 2nd investment",
+    "",
+]
+
+
+@pytest.mark.parametrize("text", PII_ORDINARY)
 def test_ordinary_questions_are_not_blocked(text: str):
     result = scan_pii(text)
     assert not result.hit and result.kinds == ()

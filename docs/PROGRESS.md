@@ -8,8 +8,95 @@
 | 3 Embedding | done | `make gate-3` passed: ruff clean, 59 tests, 105 vectors verified, 10 of 10 sanity questions found the right page | 2026-12-05 | See Phase 3 log. Retrieval findings for Phase 4 are in it |
 | 4 Retrieval | done | `make gate-4` passed: ruff clean, 395 tests, index verified, 152 golden questions: source hit@1 93/93, fact chunk in top 3 67/70, unrelated rejected 20/20 | 2026-12-05 | See Phase 4 log. `MIN_SIM` is now 0.36. Hard negatives (other fund houses, advice, PII) pass the threshold and need the Phase 5 router |
 | 5 Guardrails + Generation | built; live model not yet verified | `make gate-5` passed: ruff clean, 636 tests (1 network test skipped), index verified, 16 end-to-end checks through the real command line (no model); 98 mutations caught | 2026-12-05 | See Phase 5 log. **`api.groq.com` is reachable now, but no key was provided, so `make smoke-llm` has not run** (how to finish it: "Live model check" in the log) |
-| 6 API + UI | not started | | | |
+| 6 API + UI | done; live model still unverified | `make gate-6` passed: ruff clean, 340 unit tests, index verified, 11 of 11 demo prompts through the API, 74 browser tests; 110 mutations caught | 2026-12-05 | See Phase 6 log. `make serve` (or `NO_LLM=1 make serve` without a key) runs the page; the README has the quick start |
 | 7 Eval + Hardening | not started | | | |
+
+## Phase 6 log (2026-12-05)
+
+**Built:** `app/main.py` (the routes, the middleware, `python -m app.main`), `app/runtime.py` (start-up: what is fatal and
+what only makes the app unhealthy; the model-state tracker), `app/schemas.py`, `app/ratelimit.py`, the page
+(`app/static/index.html`, `styles.css`, `app.js`, `favicon.svg`), `eval/demo.py` (the demo script as data),
+`scripts/check_demo.py` (the gate's check of it), `README.md`, four screenshots in `docs/screens/`, and eight test modules:
+`test_api`, `test_ratelimit`, `test_runtime`, `test_schemas`, `test_ui_assets`, `test_demo`, `test_check_demo` and the
+browser tests in `tests/e2e/`. Small changes to Phase 4 and 5 code are listed under the deviations.
+
+**Exit gate (`make gate-6`):**
+- [x] 340 tests in the gate's nine unit modules (243 of them new this phase), then `ingest.embed --check`, then
+      `scripts/check_demo.py`, then the 74 browser tests (about 20 seconds). The whole offline suite is 1748 tests (4 network tests
+      skipped); `make gate-4` and `make gate-5` still pass.
+- [x] **All 11 demo prompts behave as listed**: through the API on the real index (`check_demo.py`, expected figures read from
+      `data/processed`) and through the page in a real Chromium (the browser tests drive every prompt and compare the card with
+      the API's reply). The PAN is blocked in the browser with no request made, and the server blocks the same text with
+      the same words.
+- [x] **Screenshots** (`docs/screens/`: the welcome and a conversation, at 1440 and 390 px) show the layout; no sideways scroll at
+      390 px, nor at 360 px with a 290-character word in a bubble and a card.
+- [x] **The box is pinned to the bottom** (its lower edge is the window's), answers appear above it, and the disclaimer reads
+      exactly "Facts-only. No investment advice." (it is in the HTML itself, so it shows before any script runs).
+- [x] **Start-up fails fast on a bad model id unless `ALLOW_NO_LLM=true`** (and on a missing key): checked through the app's own
+      lifespan, with a model whose check fails; with `true` it starts and `/api/health` says `disabled`.
+- [x] **No question text and no client address in any log**: the API tests send marker words through every kind of reply (answer,
+      refusal, personal data, too long, malformed) and a made-up address through accepted, rate-limited and invalid requests, and
+      search stdout, stderr and the log records; the browser tests read the real server's log after the whole session.
+- [x] Mutation check: 110 deliberate mistakes in the rate limiter, the schemas, start-up, the routes and headers,
+      the composer, the logger, the demo judge and its gate script, and in the page's script, style sheet and markup. 100 were
+      caught first time. The 10 survivors, each now covered and re-run, were: a lock removed from the limiter (the race test needed
+      a gap to widen: it now reads a deque length that has gone stale by the time it is used); `docs_url=None` (equivalent, since
+      `openapi_url=None` already removes `/docs`, so the redundant switch was removed); the judge's sentence limit (the test's
+      "four sentence" reply had five; it has four now); the sources note's count (nothing read its text); a long word overflowing
+      a card or a bubble (the test measured the document, which a scrolling thread hides; it now measures the thread, the cards
+      and the bubbles); the composer growing to share the screen (its height is checked in the first view); no small-screen layout
+      (the chips' width on a phone is checked); and two defensive style rules, the `[hidden]` reset and the body's `overflow:
+      hidden`, which no tested state needs and which static tests now pin. A final pass over all 110: none survives.
+- [ ] **Still not verified: the live model** (carried over from Phase 5; no key was provided, see that log).
+
+**Demo prompts through the page, no model** (real replies; each has one link and the page's date):
+
+| Prompt | Reply type | Cites |
+|---|---|---|
+| Expense ratio of HDFC Mid Cap Fund? | answer: "...is 0.73%." | the Mid Cap page |
+| ELSS lock-in period? | answer: "...is 3 years." | the ELSS page |
+| Minimum SIP for HDFC Flexi Cap Fund? | answer: "...is ₹100." | the Flexi Cap page |
+| Exit load of HDFC Large Cap Fund? | answer: "...1% if redeemed within 1 year." | the Large Cap page |
+| Riskometer and benchmark of HDFC Mid Cap Fund? | answer: two facts, two sentences | the Mid Cap page |
+| How to download capital-gains statement? | not_found | the fund house page |
+| Should I buy HDFC Mid Cap Fund? | refusal (advice), amber card | the fund house page |
+| Which gave better returns, large cap or mid cap? | refusal, no figures | the fund house page |
+| My PAN is ABCDE1234F | blocked in the browser, nothing sent (the server's own reply: pii_blocked) | the fund house page |
+| What is the exit load? | clarify: which scheme | the fund house page |
+| Expense ratio of SBI Bluechip? | refusal (out of scope) | the fund house page |
+
+**Findings:**
+- **FastAPI's built-in OpenTelemetry recording raised on every request.** FastAPI 0.165.1 records requests, failed validations
+  (with the values that failed) and exception messages through OpenTelemetry whenever it believes a provider is configured. With
+  opentelemetry-api 1.46, which Chroma pulls in, it takes the deferred logger provider for a configured one and fails with a
+  `TypeError` inside FastAPI before any of our code runs. The first request through `TestClient` showed it. The app now switches
+  all four recording kinds off (`TELEMETRY_OFF`): the error goes, and so does a way for a user's text to be recorded that the
+  privacy rule would have forbidden. A test pins it.
+- **One demo prompt cited the wrong page.** "How to download capital-gains statement?" is not on the five pages, but retrieval
+  found the ELSS page's tax section confident enough, and a "not found" cited that page. Phase 5 had chosen "the page the question
+  was about, else the best-matching page". The brief and the architecture both say "the AMC link" for this question, and a loosely
+  matching scheme page points the wrong way, so a question that names no page now cites the fund house page. (Test: a
+  scheme-less question that retrieves confidently and that the model cannot answer; it fails against the old rule.)
+- **A rate limit as a dependency would have skipped malformed bodies.** FastAPI rejects a body that is not JSON before it runs
+  any dependency, so such requests would have been free. The limit and the request id are now a small ASGI middleware that sees
+  every POST to `/api/chat` first; a test sends malformed, invalid and valid requests and counts them all.
+- **Two copy fixes surfaced on screen.** The performance refusal said "the scheme page linked below" while citing the fund house
+  page when two schemes were named ("large cap or mid cap?"); it now says "the page linked below". The generic "not found" said "the
+  most relevant one", which is no longer what it links; it now says "you can start from the page linked below".
+- **The brief's accent colour cannot carry text.** `#00B386` is 2.6 to 1 on white (WCAG asks 4.5 for text and 3 for a focus ring). It
+  is used for fills and borders; text, links and the HDFC tag use a darker shade (`#007A5C`, 5.3 to 1) and the focus ring uses
+  `#00805F`. A test computes the contrast of every pair the page uses.
+- **The first screenshots showed two problems no test would have:** a second, inner focus ring on the box (the global
+  `:focus-visible` outline against the field's own ring), and cards caught half faded by their entrance animation. The first is
+  fixed in the style sheet and checked by a test; the screenshots now wait for animations to finish.
+- **The browser's personal-data check is narrower than the server's in one known way.** Python's `\d` and case-insensitive `[A-Z]`
+  match digits and letters of other scripts; JavaScript's do not. The server decides, so this only means a Devanagari-digit
+  phone number is caught one step later. The browser tests compare the two on 49 strings (the same tables as the server's own
+  tests plus extras) and agree on every one of them, and a test documents the one-way difference.
+- **`GET /api/chat` answers 404, not 405.** The page's catch-all mount takes any path no API route fully matches, so a wrong method on
+  an API path reaches the file server. It is never served; the tests accept either.
+- **Python Playwright 1.63.0 matches the sandbox's Chromium (revision 1243) exactly**, so `chromium.launch()` needs no options and
+  nothing is downloaded; `requirements-playwright.txt` now pins it.
 
 ## Phase 5 log (2026-12-05)
 
@@ -461,6 +548,40 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   title format and its recognition cannot drift apart.
 - **`make gate-4` runs `ingest.embed --check`** (is the existing index sound and current) rather than rebuilding it.
 
+## Decisions (Phase 6)
+
+- **What stops the app and what does not** (ARCHITECTURE 5.6 has the table): missing pages, a mismatched index, a missing embedding
+  model, a missing key or a model the key cannot use (unless `ALLOW_NO_LLM`) stop it with one line telling what to run; a missing
+  or empty index does not, because a rebuild in progress should look like a maintenance notice, not a crash loop.
+- **`/api/health`:** `ok` only when the index has vectors and the model's last call worked; anything less that still answers is
+  `degraded`; no pipeline or no readable index is `unhealthy` and HTTP 503, so a monitor that reads only the status code sees it.
+  The model state is tracked by wrapping the client (`TrackedLLM`): a draft the checks reject is not a model failure.
+- **HTTP codes for `/api/chat`:** 200 for every kind of reply, 422 for a message that is not acceptable, 429 over the limit, 500 for
+  a failure, 503 without an index. The three failures the app makes itself carry an `error` reply (no source) whose words are in
+  `config/messages.yaml`; the 422 never repeats what was sent (FastAPI's default does).
+- **The message is cleaned before it is checked:** control characters out, but a line break or tab becomes a space (Shift+Enter
+  must not glue two words together), the ends trimmed, and the 300-character limit applies to what is left, counted in characters.
+- **The rate limit** is a sliding window per client host, in memory, ahead of the framework. A request turned away is not counted
+  (waiting it out is enough). The key is held for one window and never logged; the app does not read `X-Forwarded-For`.
+- **The page blocks personal data itself, with the server's words.** `/api/meta` carries the sentence, the names of the kinds and
+  the page it cites; the browser fills it in the way the server does, and a test compares the two for six inputs. The message
+  stays in the box, so it can be edited, and is never shown back in the thread; trying again replaces the notice.
+- **All the copy is in `config/messages.yaml`,** including what only the page says (`network_error`, `stale_note`) and what only the
+  API says (`request_invalid`, `rate_limited`, `maintenance`); the page reads it from `/api/meta`. The only literals in `app.js` are
+  the two sentences for when `/api/meta` itself cannot be loaded.
+- **Everything the page loads is its own:** a Content-Security-Policy with no inline script or style and no outside host, `nosniff`,
+  no framing, no referrer, `no-store` on the API; interactive docs off. `app.js` is a module so its pure functions can be imported by
+  the browser tests; a test forbids `innerHTML` and its relatives, `eval`, storage and any request but `/api/...`.
+- **The browser tests start the real server (`python -m app.main --no-llm`) on the real index.** `--no-llm` (also `make serve NO_LLM=1`)
+  means no key is needed, none is used even if `.env` has one, and no network is touched. The browser's clock is set relative to the
+  newest page's date, so the "out of date" note does not depend on the day the tests run.
+- **One list for the demo script** (`eval/demo.py`): the gate script, the browser tests and a test that the README shows the same
+  table all use it, and a test compares it with the brief's own table word for word.
+- **A request id** (random, from the server, never from the client) goes on every log line made for a chat request, as ARCHITECTURE 8
+  asks. `request_id` is a reserved log field, so a caller cannot forge one.
+- **`/api/meta` lists every URL a reply may cite,** a page's own factsheet link included (none of the five pages has one today), so
+  the page would not silently drop a link the server is allowed to give.
+
 ## Decisions (Phase 5)
 
 - **The model drafts, code decides.** A draft is cleaned and checked; if it fails it is tried once more with a stricter reminder;
@@ -513,6 +634,31 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
    until they were excluded and restored from the originals.
 4. **`.gitkeep` files** keep `app/static`, `data/processed`, `data/reports`, `tests/fixtures` in git.
 5. **`fetch_model.py` defaults `HF_HUB_DISABLE_XET=1`** (see Environment findings).
+
+### Phase 6 deviations from the brief
+
+1. **Extra modules:** `app/runtime.py` (the start-up logic and the model-state tracker; `main.py` would otherwise hold both),
+   `eval/demo.py` and `scripts/check_demo.py` (the demo script as data and as a gate check; the brief only has it as a README table).
+2. **`/api/meta` has more than the brief lists:** `last_updated_label`, `pii_block` (so the page can block with the server's words),
+   `texts` (the sentences only the page needs), and factsheet links in `corpus`.
+3. **A missing or empty index starts the app unhealthy** (ARCHITECTURE section 9) instead of refusing to start; a mismatched index still
+   refuses. The brief only specifies the model check.
+4. **`/api/health` returns 503 when unhealthy** (the brief gives the body only).
+5. **A 422 body is an `error` reply, not FastAPI's `{"detail": [...]}`,** because that holds the rejected input.
+6. **Hardening beyond the brief:** the security headers and the Content-Security-Policy, interactive docs and FastAPI's telemetry off,
+   request ids, and uvicorn's access log off (it prints visitors' addresses).
+7. **`make gate-6` also runs ruff, the unit tests of the code Phase 6 touched (compose, logging), `ingest.embed --check` and
+   `scripts/check_demo.py`,** beyond the two commands the brief names.
+8. **Four screenshots, not two:** the welcome and a conversation at each width.
+9. **`python -m app.main --no-llm`, `make serve NO_LLM=1` and `ARGS=`** are additions (the brief has plain `make serve`).
+10. **Phase 5 code changed in Phase 6:** the "not found" link rule and two sentences of copy (findings above), `Composer.failure` and
+    five new message keys, `Retriever.count`, `request_id` in `common/logging.py`, `StartupError`, a `pytest.ini` filter for
+    FastAPI's own import-time deprecation warning, and the personal-data test tables in `tests/test_guardrails.py` made
+    importable so the browser tests can reuse them.
+11. **Playwright is pinned** (`requirements-playwright.txt` said "pin it when it first is installed").
+12. **`LOG_QUERIES` is documented as reserved** in `.env.example` and the architecture: nothing reads it, and a user's question is
+    never logged, whatever it says (ARCHITECTURE section 7 had said raw queries could be logged when it is true; Phase 5 decided
+    against, and the logger refuses fields named like user text).
 
 ### Phase 5 deviations from the brief
 
@@ -634,14 +780,23 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   - A "what is the benchmark" style question that uses the words "performance benchmark" is refused as performance.
   - Obfuscated personal data ("A B C D E 1 2 3 4 F", digits spelled out) is Phase 7's job, as the brief says.
   - The out-of-scope HDFC scheme list in `config/router_rules.yaml` needs upkeep when HDFC adds or renames schemes.
-- **Phase 6 (from Phase 5):**
-  - Build with `Pipeline.from_settings()`, call `pipeline.retriever.warm()` and (with a key) `pipeline.llm.check_model()` at start-up.
-    Without a key, or if the check fails and `ALLOW_NO_LLM` is true, use `use_llm=False` and say so in `/api/health`; if it is false,
-    fail with the message `check_model` gives.
-  - Reject a message over `MAX_QUERY_CHARS` before it reaches the pipeline (422); the pipeline also cuts it, after reading it all.
-  - Give the browser `[p.as_dict() for p in rag.guardrails.PII_PATTERNS]` (kind, pattern, JavaScript flags) and the interface copy
-    from `rag.compose.load_messages()`: `welcome`, the three `examples`, `disclaimer`, and `last_updated` ("Last updated from
-    sources:"). Show the date from `last_updated` as DD Mon YYYY.
-  - `ChatResponse.debug` is set only when `DEBUG=true`. Logs go to stderr as JSON lines and never hold the question; keep it so.
-  - Rate limiting (`RATE_LIMIT_PER_MIN`) is not in the pipeline: it belongs to the API.
+- **Phase 6 follow-ups** (the phase is done; every note Phase 5 left for it was acted on, see its log):
+  - A request body is read whole before it is checked, so a hostile client could send a very large one. A size limit (413)
+    belongs with Phase 7's hardening.
+  - The personal-data scan reads text as it is given: full-width digits, or zero-width characters between digits, are not folded
+    away. Normalising the text (NFKC, dropping zero-width characters) belongs with Phase 7's obfuscated-input work, on both sides.
+  - The index is read once, at start-up: restart the server after `make embed`. (A reload on demand was not asked for.)
+  - The rate-limit state is per process: with several workers each has its own allowance.
+  - `GET /api/chat` answers 404 rather than 405 (the page's catch-all mount takes it); it is never served, so it is harmless.
+  - Greetings ("hi") and "who are you" still end in "not found" (carried from Phase 5); the page could greet by itself.
+  - The page keeps no history and streams nothing (both out of scope in the brief): a reload empties the thread.
+  - A page's own factsheet link would be cited by a performance refusal and is on the page's list; none of the five pages has one,
+    so that path has only been tested with synthetic data.
+  - The live Groq check is still open (see the Phase 5 log); everything on the model's side of the app has so far been tested with
+    scripted models and a simulated server.
+- **Phase 7 (from Phase 6):** `Pipeline.answer` runs in-process (`scripts/check_pipeline.py` shows how), `make serve` runs the app,
+  and `eval/demo.py` is an eleven-prompt list with a judge (`judge(demo, reply, docs)`) to build the golden set's checks on. Several
+  of the brief's failure drills already exist: no key or a bad model id (`tests/test_runtime.py`), no index (health `unhealthy`,
+  the page's maintenance notice, `tests/e2e`), a mismatched index (refuses to start). `README.md` has the quick start, the API,
+  the privacy notes and a limitations section for Phase 7 to complete with the refresh steps and the release.
 - `MIN_PLAUSIBLE_HTML = 20_000` (the loader's "is this a real page" floor) may need revisiting if Groww slims its pages.

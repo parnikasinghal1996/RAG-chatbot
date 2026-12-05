@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Facts-only answers about HDFC Mutual Fund schemes, taken from public pages. No investment advice.">
+  <title>MF FAQ Assistant · HDFC Mutual Fund</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#question">Skip to the question box</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28">
+      <span class="brand-name">MF FAQ Assistant</span>
+    </div>
+    <span class="amc-tag">HDFC Mutual Fund</span>
+  </header>
+
+  <div id="banner" class="banner" role="status" hidden></div>
+
+  <main id="thread" aria-live="polite" aria-label="Conversation">
+    <section id="welcome" aria-labelledby="welcome-title">
+      <h1 id="welcome-title">Ask about HDFC Mutual Fund</h1>
+      <p id="welcome-line" class="welcome-line"></p>
+      <ul id="examples" class="chips" aria-label="Example questions"></ul>
+      <p id="sources-note" class="sources-note"></p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="alert" hidden></div>
+
+  <footer class="composer">
+    <form id="composer" autocomplete="off">
+      <label class="visually-hidden" for="question">Your question</label>
+      <div class="field">
+        <textarea id="question" name="question" rows="1" maxlength="300" enterkeyhint="send"
+                  placeholder="Ask a factual question…" spellcheck="true"></textarea>
+        <button id="send" type="submit" aria-label="Send question"><span class="send-icon" aria-hidden="true"></span></button>
+      </div>
+      <p id="counter" class="counter" aria-hidden="true" hidden></p>
+    </form>
+    <p class="disclaimer">Facts-only. No investment advice.</p>
+  </footer>
+
+  <noscript>
+    <p class="noscript">This assistant needs JavaScript. Please turn it on and reload the page.</p>
+  </noscript>
+</body>
+</html>

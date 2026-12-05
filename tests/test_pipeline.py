@@ -275,6 +275,20 @@ def test_an_unrelated_question_the_router_does_not_know_is_not_found(spy):
     assert reply.type == "not_found" and reply.source.url == SOURCES[AMC].url
 
 
+def test_a_question_naming_no_page_that_the_model_cannot_answer_cites_the_fund_house(spy):
+    """Retrieval finds a loosely related scheme page; pointing the user there would mislead."""
+    llm = FakeLLM(NOT_FOUND)
+    reply = build(spy, llm).answer("What stamp duty applies when I buy?")
+    assert len(llm.calls) == 1  # retrieval was confident, so the model was asked
+    assert reply.type == "not_found" and reply.source.url == SOURCES[AMC].url
+    one_source(reply)
+
+
+def test_a_question_naming_a_scheme_that_the_model_cannot_answer_cites_that_scheme(spy):
+    reply = build(spy, FakeLLM(NOT_FOUND)).answer("What stamp duty applies when I buy Mid Cap?")
+    assert reply.type == "not_found" and reply.source.url == SOURCES[MID].url
+
+
 # --- personal data ------------------------------------------------------------------------------
 
 PII_MESSAGES = [

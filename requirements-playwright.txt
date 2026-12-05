@@ -1,4 +1,4 @@
-# Optional: Phase 1 fallback renderer and Phase 6 browser smoke test.
-# Not installed yet; pin the exact version here when it first is.
-# After installing run: playwright install chromium   (not needed in the cloud sandbox)
-playwright
+# The Phase 6 browser tests (tests/e2e). Install with: pip install -r requirements-playwright.txt
+# This is the version that matches the Chromium the cloud sandbox already carries (revision 1243),
+# so nothing needs downloading there. Elsewhere run `playwright install chromium` once afterwards.
+playwright==1.63.0

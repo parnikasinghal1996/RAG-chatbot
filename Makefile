@@ -48,8 +48,8 @@ check-retrieval: ## Phase 4: run the golden questions through prepare + retrieve
 tune-threshold: ## Phase 4: score distributions and a suggested MIN_SIM (EMBED=normalized|raw to compare)
 	$(PY) scripts/tune_threshold.py $(if $(EMBED),--embed $(EMBED),)
 
-serve: ## Phase 6: run the API and UI
-	@$(call NOT_IMPL,6)
+serve: ## Phase 6: run the API and the chat page at http://127.0.0.1:8000 (NO_LLM=1: facts only; ARGS="--port 9000")
+	HF_HUB_OFFLINE=1 $(PY) -m app.main $(if $(NO_LLM),--no-llm,) $(ARGS)
 
 eval: ## Phase 7: golden-set evaluation
 	@$(call NOT_IMPL,7)
@@ -107,8 +107,12 @@ gate-5: ## Phase 5 exit gate: tests, then the real pipeline on the real pages wi
 	$(PY) -m ingest.embed --check
 	$(PY) scripts/check_pipeline.py
 
-gate-6:
-	@$(call NOT_IMPL,6)
+gate-6: ## Phase 6 exit gate: unit tests, the demo prompts on the real app, then the browser tests
+	$(RUFF) check .
+	$(PYTEST) tests/test_api.py tests/test_ratelimit.py tests/test_runtime.py tests/test_schemas.py tests/test_ui_assets.py tests/test_demo.py tests/test_check_demo.py tests/test_compose.py tests/test_logging.py -q
+	$(PY) -m ingest.embed --check
+	$(PY) scripts/check_demo.py
+	$(PYTEST) tests/e2e -q -m e2e
 
 gate-7:
 	@$(call NOT_IMPL,7)

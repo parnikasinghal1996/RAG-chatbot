@@ -292,29 +292,40 @@ The router is rule-based so it is fast and deterministic. An optional LLM classi
 
 ### 5.6 P6 API and UI (`app/`)
 
-**Endpoints**
-- `POST /api/chat`: `{message}` (max 300 chars) -> `ChatResponse`. Stateless; no sessions, no cookies.
-- `GET /api/meta`: welcome line, 3 example questions, disclaimer, corpus list (name, URL, last updated). The UI reads copy and the link allowlist from here.
-- `GET /api/health`: Chroma count, embedding model check, LLM status.
-- A small in-memory per-IP rate limiter (default 20/min) protects the Groq key.
+**Start-up** (`app/runtime.py`, run once, in the app's lifespan; `python -m app.main` runs it first so a failure prints one line, not a traceback). It decides what is fatal and what only makes the app unhealthy:
 
-**UI** (static page served at `/`):
+| Situation | Behaviour |
+|---|---|
+| Processed pages missing or invalid | `StartupError` ("run `make load`") |
+| No key, or a model id the key cannot use | `StartupError` with what to change, unless `ALLOW_NO_LLM=true`, which runs on the stored facts only and reports the model as `disabled` |
+| Index built for another embedding model or chunk config, or no embedding model on disk | `StartupError` ("run `make embed`" / "`make setup`"): serving from it would give wrong answers silently |
+| No index, or an empty one | the app starts, `pipeline` is None, `/api/health` is `unhealthy` (503), `/api/chat` answers 503 with a maintenance message and the page shows a maintenance notice |
+
+**Endpoints**
+- `POST /api/chat`: `{message}` -> `ChatResponse`. Stateless; no sessions, no cookies. The message is cleaned first (control characters removed, line breaks and tabs become spaces, ends trimmed) and must then be 1 to `MAX_QUERY_CHARS` (300) characters. 200 for every kind of reply; 422 for a message that is empty, too long or not a message (an `error` reply that never repeats what was sent); 429 over the rate limit (with `Retry-After`); 500 for an unexpected failure (a generic `error` reply, only the class of the failure logged); 503 without an index.
+- `GET /api/meta`: the welcome line, the 3 example questions, the disclaimer and the "Last updated from sources:" label; the corpus list (source id, title, URL, date: every URL a reply may cite, a page's own factsheet link included); `pii_patterns` as `{kind, pattern, flags}` generated from `PII_PATTERNS`; `pii_block` (the personal-data sentence with its `{kinds}` placeholder, the names of the kinds and the page it cites, so the browser can block with the server's own words); the remaining sentences the page needs (`error`, `network_error`, `maintenance`, `stale_note`); and `max_query_chars`.
+- `GET /api/health`: `{status, index_count, embedding_model, llm}`. `llm` is `ok` (the last call, or the start-up check, worked), `unavailable` (the last call failed; the stored facts keep answering) or `disabled`. `status` is `ok`, `degraded` (anything but `ok` for the model) or `unhealthy` (no pipeline or an empty or unreadable index; HTTP 503).
+- A small in-memory sliding-window limiter per client host (default 20/min, `RATE_LIMIT_PER_MIN`) protects the Groq key. It sits ahead of the framework, so a malformed request counts too; a request turned away is not counted; the client key is held in memory only for the window and never logged. Behind a proxy, run uvicorn with `--proxy-headers`; the app never reads `X-Forwarded-For` itself.
+- Every response carries a Content-Security-Policy that allows only this origin (no inline script or style, nothing external), `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; API responses are `no-store`. The interactive API docs are off (they load scripts from a CDN) and so is FastAPI's built-in OpenTelemetry recording, which would keep the values of failed validations.
+- Each chat request gets a random `request_id`, carried by every log line made for it. Uvicorn's access log, which prints visitors' addresses, is off.
+
+**UI** (static page served at `/`, three files: `index.html`, `styles.css`, `app.js` as one ES module):
 
 | Component | Behaviour |
 |---|---|
 | Header | Minimal bar: "MF FAQ Assistant", HDFC Mutual Fund tag |
-| Welcome block | Shown when the thread is empty: one-line welcome plus 3 clickable example chips |
-| Thread | Scrolls above the composer; user bubbles and assistant cards |
-| AnswerCard | Message text, one "Source" link chip, "Last updated from sources: ..." |
-| RefusalCard | Amber, visually distinct, with the educational link |
-| Composer | Fixed to the bottom; multi-line; Enter sends, Shift+Enter newlines; "Facts-only. No investment advice." sits beneath it |
-| States | idle, sending (typing indicator), error toast |
+| Welcome block | Shown when the thread is empty: heading, the one-line welcome, 3 clickable example chips, how many pages answers come from |
+| Thread | Scrolls above the composer; user bubbles and assistant cards; a typing indicator while waiting |
+| AnswerCard | Message text, one "Source" link chip, "Last updated from sources: DD Mon YYYY"; a note beside a date more than 30 days old |
+| RefusalCard | Amber, visually distinct, same footer. Used for `refusal`, `clarify`, `not_found` and `pii_blocked` |
+| Composer | Pinned to the bottom (safe-area padding); auto-growing box limited to 300 characters (counter from 240); Enter sends, Shift+Enter newlines; "Facts-only. No investment advice." sits beneath it, in the HTML itself |
+| States | idle; sending (box, button and chips disabled, typing indicator); error toast (`error` replies and network failures; Escape or a click dismisses it); maintenance banner (an unhealthy `/api/health`, or a 503 from chat) that disables the composer |
 
 **Client-side rules:**
-- Mirror the PII patterns and block before the network call. The server check stays authoritative.
-- Build the DOM with `textContent`, never `innerHTML`, and only render source links whose URL is in the `/api/meta` allowlist.
-- `aria-live="polite"` on the thread; full keyboard navigation.
-- Visual style: Groww-inspired teal/green accent on white, system font stack (no external font fetch), responsive down to phone width.
+- Mirror the PII patterns and block before the network call, with the server's own sentence (`pii_block`) and page. Nothing is sent; the message is not shown back in the thread (it stays in the box to be edited); trying again replaces the notice. The server check stays authoritative (`\d` and `[A-Z]` in Python match more than in JavaScript).
+- Build the DOM with `textContent`, never `innerHTML` (a test forbids the APIs), and only render source links whose URL is in the `/api/meta` corpus list; links open with `target="_blank" rel="noopener noreferrer"`.
+- `aria-live="polite"` on the thread; full keyboard navigation (a skip link, visible focus rings); `prefers-reduced-motion` is respected.
+- Visual style: Groww-inspired teal/green accent on white, system font stack (no external font fetch), light theme only, responsive down to 360 px. The brief's accent `#00B386` is 2.6 to 1 on white, so it is used for fills and borders; text and links use a darker shade (`--accent-ink`, 5.3 to 1), and a test checks the contrast of every pair the page uses.
 
 ---
 
@@ -348,7 +359,7 @@ The router is rule-based so it is fast and deterministic. An optional LLM classi
 | `TOP_K` / `MIN_SIM` | 4 / 0.35 | Tune on the golden set |
 | `MAX_QUERY_CHARS` | 300 | |
 | `RATE_LIMIT_PER_MIN` | 20 | |
-| `DEBUG` / `LOG_QUERIES` | false / false | Raw queries are never logged unless explicitly enabled |
+| `DEBUG` / `LOG_QUERIES` | false / false | `DEBUG` adds a `debug` object to each reply. `LOG_QUERIES` is reserved and read by nothing: questions are never logged (decided in Phase 5; the logger refuses fields named like user text) |
 
 Link targets for refusals (advice, performance, out-of-scope, PII) live in `config/links.yaml` and default to corpus pages, so the educational link can change without code changes.
 

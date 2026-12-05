@@ -3,6 +3,9 @@
 Use ``log_event`` for everything. Field names that could carry what a user typed
 (``message``, ``query``, ``question``, ``text``, ``prompt``, ``input``) are rejected, so a raw
 question cannot reach the logs by accident. Logs go to stderr so stdout stays clean for CLIs.
+
+Phase 6: while a web request is being answered, ``request_id`` holds a random id that every line
+logged for it carries (ARCHITECTURE section 8). It is not derived from the client in any way.
 """
 
 from __future__ import annotations
@@ -10,12 +13,16 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
 LOGGER_NAME = "hdfc_mf_faq"
 BANNED_KEYS = frozenset({"message", "query", "question", "text", "prompt", "input"})
-RESERVED_KEYS = frozenset({"ts", "level", "event"})
+RESERVED_KEYS = frozenset({"ts", "level", "event", "request_id"})
+
+# Set by the web app around one request; every ``log_event`` made in that context carries it.
+request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 
 class _StderrHandler(logging.StreamHandler):
@@ -75,4 +82,7 @@ def log_event(name: str, **fields: Any) -> None:
     clash = RESERVED_KEYS & fields.keys()
     if clash:
         raise ValueError(f"log field(s) {sorted(clash)} are reserved")
+    current = request_id.get()
+    if current is not None:
+        fields = {"request_id": current, **fields}
     get_logger().info(name, extra={"fields": fields})
