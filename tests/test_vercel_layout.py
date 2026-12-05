@@ -237,3 +237,20 @@ def test_the_makefile_has_the_targets_the_documents_name():
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     for target in ("export", "serving-assets", "serve-files", "gate-8"):
         assert re.search(rf"^{target}:", makefile, re.MULTILINE), target
+
+
+def test_the_vercel_link_folder_is_ignored_because_it_holds_account_ids():
+    ignored = git_ignores(".vercel/project.json")
+    if ignored is None:
+        pytest.skip("git is not available")
+    assert ignored is True
+
+
+def test_the_documents_tell_the_reader_to_switch_on_large_functions():
+    # the serving path is 297 MB as Vercel counts it; a build without the variable stops at 225 MB
+    for name in ("README.md", "docs/ARCHITECTURE.md"):
+        assert "VERCEL_SUPPORT_LARGE_FUNCTIONS" in (ROOT / name).read_text(encoding="utf-8"), name
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "LAMBDA_SIZE_EXCEEDED" in readme  # the symptom of the variable's absence is in the table
+    # `build.env` in vercel.json was tried and does not switch it on: the file must not pretend to
+    assert '"build"' not in (ROOT / "vercel.json").read_text(encoding="utf-8")

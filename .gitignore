@@ -18,3 +18,6 @@ __pycache__/
 
 # the serving model (Phase 8), fetched by scripts/fetch_serving_assets.py
 serving/model/
+
+# the Vercel CLI's link folder: it holds account and project ids
+.vercel/

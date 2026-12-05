@@ -11,6 +11,60 @@
 | 6 API + UI | done; live model still unverified | `make gate-6` passed: ruff clean, 340 unit tests, index verified, 11 of 11 demo prompts through the API, 74 browser tests; 110 mutations caught | 2026-12-05 | See Phase 6 log. `make serve` (or `NO_LLM=1 make serve` without a key) runs the page; the README has the quick start |
 | 7 Eval + Hardening | done; live model still unverified, golden set not yet reviewed by a person | `make gate-7` passed: ruff clean, 2365 tests (4 network tests skipped), index verified, golden set current, evaluation on 48 questions with every target met (stored facts, no model), privacy audit clean, 80 browser tests; 142 mutations planted, all now caught or shown equivalent | 2026-12-05 | See Phase 7 log. `eval/report.md` is the committed report; `v0.1.0` is tagged locally. **Yours to do:** the live model check, a review of `eval/golden.jsonl`, the Phase 1 spot-check, and pushing to a remote |
 | 8 Vercel-ready serving | built and checked here, not deployed; live model still unverified | `make gate-8` passed: ruff clean, 2525 tests on Python 3.11 and the same 2525 on 3.12 (4 network tests skipped), a clean Python 3.12 environment built from `requirements.txt` runs the app (14 checks, a 259 MB bundle against Vercel's 500 MB limit, about 215 MB of memory), the serving path gives the same chunks, scores and replies as the built one on 199 questions, the evaluation on 48 questions meets every target (stored facts, no model), 80 browser tests on both backends; 74 mutations planted, all caught | 2026-12-05 | See Phase 8 log. **Not run on Vercel** (no login here, and vercel.com is not reachable from this session): "After the first deploy" in the README is the checklist. **Yours to do:** push to a Git host, import it in Vercel, set `ALLOW_NO_LLM=true` (or a key and a model), add the firewall rule |
+| 9 Live on Vercel | live on Vercel (stored facts, no model); not on GitHub yet; live model still unverified | The first build was refused (a 225 MB limit, not the 500 MB assumed); with the project variable `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` the deployment is READY and passed the checks run from outside: health, the page and its security headers, the three examples, a fact answered with one source and the date, advice, performance and personal data refused or blocked, 413/404/422, a per-visitor 429 at the 21st question and a firewall rule that takes over at the 31st; a cold request takes 2.0 to 2.2 s, a warm one about 150 ms | 2026-12-05 | See Phase 9 log. **GitHub:** this session has no push access to the repository you named (`push_denied`): connect GitHub for the account that owns it and install the Claude GitHub App on it, then the branches and tag can be pushed and the Vercel project connected |
+
+## Phase 9 log (2026-12-05)
+
+Asked for: "connect my GitHub and Vercel and make it live". **Done for Vercel: the app is live, answering from the stored facts (no model).
+Not done for GitHub:** this session cannot push to the repository the user named.
+
+**Done:**
+- *Vercel was connected with an API token* that the user entered in the session's secure form. The session's network proxy holds it and adds
+  it to requests for `api.vercel.com`; it is not in this repository, in a file or in the conversation, and the user can revoke it in the
+  account's token settings. The session's allowed hosts got two entries, the project's two `*.vercel.app` addresses, so that the site could
+  be tested.
+- *The project* (`hdfc-mf-faq`, framework Other, a Hobby account) was created through the REST API with two project variables:
+  `ALLOW_NO_LLM=true` (no model: the tested configuration, and no Groq key was given) and `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` (the first finding).
+- *The deployment* was uploaded to it as a production deployment through the same API, from a clean copy of the committed tree (`git archive`:
+  no `.git`, none of the git-ignored local files, so the build had to fetch the model itself), without `tests/`, `docs/` and `eval/`, as
+  `.vercelignore` says (88 files, 0.77 MB). There was no Git remote to deploy from.
+- *A firewall rule* on the project: path equals `/api/chat`, 30 requests per 60 seconds per IP, deny (README step 4; the app's own limit is
+  20 a minute per instance).
+- *The documents* now say what the deployment showed: the README (the size limit, the variable, the first-deploy results, the troubleshooting
+  rows, the firewall values), ARCHITECTURE 5.7, 11 and 12, the comments in `scripts/check_slim_runtime.py`, `.gitignore` (`.vercel/`), and two
+  layout tests.
+
+**Exit checks** (from outside, against the project's public address; the first request after a deploy includes the function's start):
+- [x] **The build runs on Vercel:** `python3 scripts/fetch_serving_assets.py` ran in Vercel's image (its `python3` is 3.9) and fetched the model
+      and the tokenizer with their SHA-256 checked; Python 3.12.16 and the 37 packages of `requirements.txt` were installed with uv.
+- [x] **The function works:** `/api/health` is 200 with `"index_count": 105` and `"status": "degraded"` (no model, as intended); the first
+      request after a deploy took 2.0 to 2.2 s and a warm one about 150 ms (round trip from outside); the three examples are answered; a fact
+      question gets the stored value, one source link inside the five pages and the date; advice and a performance question are refused with one
+      educational link; a PAN is blocked and not echoed; an out-of-scope question still carries one allowed link; a 100 KB request is 413, an
+      unknown API path 404, an empty message 422.
+- [x] **The page:** served by the CDN from `public/`, with the five security headers equal to the app's; `/app.js`, `/styles.css` and the icon
+      load; answers are not cached.
+- [x] **Visitors are counted by Vercel's header:** over one connection the 21st question in a minute is turned away with 429 and `retry-after`;
+      with the firewall rule the 31st is turned away by the firewall (403, `x-vercel-mitigated: deny`), and the page shows its network notice.
+- [x] **A build from the project's saved variables works** (the path a Git push takes): the last deployment passed no variable with its request.
+- [ ] **Not done: GitHub** (the first deviation below; the parking lot says what to do).
+- [ ] **Not verified:** Groq from Vercel; a deployment started by a Git push; the cold start after a long idle.
+
+**Findings:**
+- **Vercel held this project's function to 225 MB, not the 500 MB its changelog gives and Phase 8 assumed.** The first build stopped with
+  "[LAMBDA_SIZE_EXCEEDED] Total bundle size (297.12 MB) exceeds the maximum function size (225 MB) even after optimizing dependencies"
+  (before optimising it counted 430.23 MB: the 87 MB model, and the 178 MB of packages twice, from the install step and from the function's own
+  build). Vercel's Large Functions (beta) lifts the limit, and `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` switches it on: with it the same tree built
+  in 26 s ("exceeds the standard size limit; enabling large functions (beta)"). As `build.env` in `vercel.json` it did nothing (tried once,
+  with the project variable removed: the same error), so every project that builds this repository needs it as a project variable.
+- **Phase 8's measurement (259 MB) is 38 MB under Vercel's (297 MB):** Vercel counts something the script cannot see, so the script's budget is
+  a guide and not a guarantee.
+- **The sandbox's proxy gives each new connection its own address,** so 30 separate requests from here looked like 30 visitors and none was
+  limited. One kept-alive connection looks like one visitor and was limited at the 21st; that is how the limit was checked.
+- **Deployment Protection (Vercel's default) hides every address but the project's own `*.vercel.app` one:** the `<project>-<team>.vercel.app`
+  alias answered with a redirect to a Vercel login.
+- **A refused build costs 11 s,** which made the size limit cheap to explore: the build machine's own `du` (run from the build command) showed the
+  two copies of the packages.
 
 ## Phase 8 log (2026-12-05)
 
@@ -758,6 +812,25 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   title format and its recognition cannot drift apart.
 - **`make gate-4` runs `ingest.embed --check`** (is the existing index sound and current) rather than rebuilding it.
 
+## Decisions (Phase 9)
+
+- **Deploy by uploading a clean copy through the REST API.** No Git remote existed, and a deployment from the working directory would have
+  sent every git-ignored local file (the 90 MB model, `.venv`, the Chroma index) and the commit metadata. `git archive` gives exactly the
+  committed files, so the build has to fetch the model, as a Git-triggered build does. The scripts used hold the account's ids and are not
+  committed.
+- **No model on the live site (`ALLOW_NO_LLM=true`).** It is the configuration that has been tested end to end, and no Groq key was given. To
+  use the model, set `GROQ_API_KEY` and `GROQ_MODEL` in the project's variables and remove `ALLOW_NO_LLM`; the model path is still unverified
+  against the real service, and a bad key or model id stops the function at start, by design.
+- **Large Functions is switched on by a project variable,** the only way found that works. It is a beta, so the fallbacks (a quantised model,
+  or fetching the model when the function starts) stay in ARCHITECTURE 12.
+- **The firewall rule is 30 a minute where the app allows 20,** so a visitor on one instance meets the app's friendly message first and the
+  firewall only catches what the per-instance count misses.
+- **Nothing that identifies the account is written to the repository,** because it is going to a public GitHub repository: no addresses, team
+  or project ids or token (the session never sees the token). The README says "the project's own `*.vercel.app` address".
+- **The repository the user named is not overwritten.** It holds GitHub's one-line README in one commit on `main`. The plan is to merge that
+  commit into `main` (no force-push), push `main`, the phase branches and the `v0.1.0` tag, and only then connect the Vercel project to the
+  repository, so that the pushes do not start a build for each earlier branch.
+
 ## Decisions (Phase 8)
 
 - **A second path, not a trimmed first one.** torch alone is 1.2 GB and the CUDA libraries it pulls are 3 GB, so nothing in the built path
@@ -941,6 +1014,21 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 4. **`.gitkeep` files** keep `app/static`, `data/processed`, `data/reports`, `tests/fixtures` in git.
 5. **`fetch_model.py` defaults `HF_HUB_DISABLE_XET=1`** (see Environment findings).
 
+### Phase 9 deviations from the brief
+
+The brief was the one-line request "connect my GitHub and Vercel and make it live"; this lists where the result differs from it.
+
+1. **GitHub is not connected.** The session's GitHub identity has no push access to the repository the user named (`check_repo_access`:
+   `push_denied`, an identity gate; anonymous reads work because the repository is public), the `gh` login in the container is invalid, and
+   the credential form is not the route for GitHub. The user has to connect GitHub for the account that owns the repository and install the
+   Claude GitHub App on it (claude.ai/connect-github); then `add_repo` with push access should work in this session.
+2. **Vercel is not connected to a repository either,** so the deployment came from an upload; the first push will be the first deployment
+   started by Git.
+3. **A firewall rule and two project variables were added to the account's project,** beyond "make it live": the rule is README step 4, the
+   variables are what the build needed.
+4. **The session's allowed hosts were extended** by the project's two addresses; they stay on the user's Default environment for later sessions.
+5. **The Phase 8 documents were corrected** (the 500 MB claim); the corrections are on a new branch, `phase-9-vercel-live`.
+
 ### Phase 8 deviations from the brief
 
 The brief for this phase was the request "build the Vercel-ready version" and the plan that went with it (a smaller serving path
@@ -1093,10 +1181,11 @@ connecting and deploying left to you). What differs from that, or goes beyond it
 
 ## Parking lot
 
-- **This repository has no git remote** (`git remote` prints nothing), so the nine phase branches and the tag `v0.1.0` exist only
+- **This repository has no git remote** (`git remote` prints nothing), so the ten phase branches and the tag `v0.1.0` exist only
   in the container this session runs in. Cloud containers are reclaimed after a period of inactivity, and a new session starts
-  without this code. Push the branches (one per phase, `phase-0-scaffold` to `phase-8-vercel-serving`) and the tag to a repository
-  you own before relying on them; Vercel can only import a repository that has been pushed. Nothing has been pushed anywhere.
+  without this code. Push the branches (one per phase, `phase-0-scaffold` to `phase-9-vercel-live`) and the tag to a repository
+  you own before relying on them (the live site does not depend on it, but its source does; see the Phase 9 follow-ups).
+  Nothing has been pushed anywhere.
 - `LLM_ROUTER` exists in settings but is not implemented in v0.1 (documented in `.env.example`).
 - Add warning and error log levels when a phase needs them.
 - `docs/` holds copies of `PRD.md`, `ARCHITECTURE.md` and `implementation/`; the originals remain in `/home/user`.
@@ -1172,11 +1261,13 @@ connecting and deploying left to you). What differs from that, or goes beyond it
   - **Nothing has run on Vercel.** Whether the build command runs and the downloaded model reaches the function, whether `/api/*` is
     routed and `x-vercel-forwarded-for` is set as documented, the cold start, and the size limit as Vercel counts it are unverified. The
     README's "After the first deploy" lists the four checks and its table gives the symptom and the fix for each.
+    *(Phase 9: it has run, and all but Groq and a Git-triggered deployment are shown; see its log.)*
   - **The bundle limit is documented as 500 MB and as 250 MB.** The bundle is 259 MB. If Vercel enforces 250 MB, exclude `hf_xet` (11 MB,
     installed with the tokenizers library and unused at run time) and, if that is not enough, use a quantised model (23 MB) and run the
     golden evaluation and `make check-retrieval` again, since its vectors differ.
+    *(Phase 9: this account was held to 225 MB, and `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` lifts it; see its log.)*
   - **The rate limit is per function instance.** Add the firewall rule on `/api/chat` (README step 4); without it a determined visitor
-    gets a new allowance from each instance Vercel starts.
+    gets a new allowance from each instance Vercel starts. *(Done in Phase 9: 30 a minute per address.)*
   - **The live model is still unverified from here as well** (Phase 5): on Vercel set `ALLOW_NO_LLM=true` for what has been tested, or a
     key and a model id, and then run `make smoke-llm` and `make eval` with the key set on your machine.
   - **Refreshing data for Vercel needs torch on a developer's machine:** `make refresh`, then commit `data/processed`, `data/chunks.jsonl`,
@@ -1186,3 +1277,16 @@ connecting and deploying left to you). What differs from that, or goes beyond it
     (`SERVING_ASSETS_BASE_URL`) or committing the model (Git LFS) are the ways round it.
   - **Vercel's Python versions move** (the documentation I read lists 3.12 as the default and offers 3.13 and 3.14): `.python-version`
     pins 3.12, to be revisited when Vercel retires it.
+- **Phase 9 follow-ups** (the site is live; these are what is open):
+  - **GitHub.** Connect GitHub (claude.ai/connect-github) as the account that owns `RAG-chatbot`, install the Claude GitHub App on that
+    repository, and tell this session. Then: fetch the repository's `main`, merge its one commit into a local `main` made from
+    `phase-9-vercel-live` (`--allow-unrelated-histories`, keeping this repository's `README.md`), push `main`, the ten phase branches and
+    `v0.1.0`, and connect the Vercel project to the repository (`main` as the production branch; the Vercel GitHub App must be installed on
+    that GitHub account). Until then the source exists only in the session's container, although the site does not depend on it.
+  - **The Vercel token** was entered for this session's environment and is used by every session on it: revoke it in Vercel (Account
+    Settings, Tokens) when it is no longer needed, and remove the two `*.vercel.app` hosts from the environment's allowed hosts.
+  - **The live model:** set `GROQ_API_KEY` and `GROQ_MODEL` in the project and remove `ALLOW_NO_LLM`, then run `make smoke-llm` and `make eval`
+    where the key is set (Phase 5).
+  - **Large Functions is a beta.** If Vercel changes it, the function is 297 MB (Vercel's count) against a 225 MB standard size; the fallbacks
+    are in ARCHITECTURE 12.
+  - **The cold start after a long idle** was not measured (the first request after a deploy took 2 s).

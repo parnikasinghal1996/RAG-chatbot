@@ -237,19 +237,28 @@ Each of these is exercised by the test suite (`tests/test_failure_drills.py`, `t
 ## Deploying on Vercel
 
 The page is static (`public/`, served by Vercel's CDN) and the API is one Python function
-(`api/index.py`). That function cannot carry torch or Chroma: Vercel's limit for a Python function is
-[500 MB](https://vercel.com/changelog/python-vercel-functions-bundle-size-limit-increased-to-500mb)
-and torch alone is more. So it runs a smaller path that gives the same answers: the embedding model
-runs from its ONNX export (onnxruntime, tokenizers, numpy) and the index is read from files instead of
-Chroma. `requirements.txt` is exactly what the function installs; `requirements-build.txt` is the
-full set for building the index and running the tests.
+(`api/index.py`). That function cannot carry torch or Chroma: they install to 6 GB, and a Python
+function is limited in size (next paragraph). So it runs a smaller path that gives the same answers:
+the embedding model runs from its ONNX export (onnxruntime, tokenizers, numpy) and the index is read
+from files instead of Chroma. `requirements.txt` is exactly what the function installs;
+`requirements-build.txt` is the full set for building the index and running the tests.
+
+**The size limit.** Vercel's [changelog](https://vercel.com/changelog/python-vercel-functions-bundle-size-limit-increased-to-500mb)
+says 500 MB for a Python function, but the first build of this project (a Hobby account, 2026-12-05)
+was held to 225 MB: "`[LAMBDA_SIZE_EXCEEDED]` Total bundle size (297.12 MB) exceeds the maximum
+function size (225 MB)". The serving path is 297 MB as Vercel counts it (259 MB as
+`scripts/check_slim_runtime.py` does: the 90 MB model, onnxruntime, numpy), so the project runs as a
+[Large Function](https://vercel.com/changelog/vercel-functions-can-now-be-up-to-5-gb-in-package-size) (beta), which the project
+variable `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` switches on (step 3). The build log then says "exceeds
+the standard size limit; enabling large functions (beta)". Setting it in `vercel.json` (`build.env`)
+does not work: it was tried.
 
 | | Built path (`make serve`) | Serving path (Vercel, `make serve-files`) |
 |---|---|---|
 | Embeddings | sentence-transformers on torch | the official ONNX export on onnxruntime |
 | Index | Chroma, `data/chroma` | `serving/index`, an export of it (`make export`) |
 | Needs | `requirements-build.txt` | `requirements.txt` |
-| Installed size, memory | about 6 GB, 910 MB | a 259 MB bundle, about 215 MB |
+| Installed size, memory | about 6 GB, 910 MB | a 259 MB bundle (297 MB as Vercel counts it), about 215 MB |
 
 They give the same answers. The vectors differ by 1e-7, and `tests/test_serving_parity.py` puts
 both paths through the 199 questions of the golden sets and the demo script: the same chunks, in the
@@ -264,17 +273,23 @@ retrieval check give identical numbers on both.
    `python3 scripts/fetch_serving_assets.py`, which downloads the 90 MB model from huggingface.co and
    checks it against the SHA-256 pinned in `serving/assets.json`. The page comes from `public/`, and
    Python is 3.12 (`.python-version`).
-3. Set the environment variables (Project Settings):
+3. Set the environment variables (on Vercel's import screen before the first deploy, or in Project
+   Settings and then redeploy):
 
    | Variable | Value |
    |---|---|
+   | `VERCEL_SUPPORT_LARGE_FUNCTIONS` | `1`, for Production, Preview and Development. Required: the function is 297 MB as Vercel counts it, and without this a build stops at Vercel's 225 MB standard size (see "The size limit") |
    | `ALLOW_NO_LLM` | `true` to answer from the stored facts with no model (what has been tested). Otherwise leave it unset and set `GROQ_API_KEY` and `GROQ_MODEL`: the model path has not been tried against the real service (see Known limitations). Without either the function refuses to start, as the app does anywhere |
    | `RATE_LIMIT_PER_MIN`, `LLM_TIMEOUT_S` | optional; `20` and `15` |
 
    Leave `DEBUG` unset: it adds internals to every reply.
-4. Deploy, then add a WAF rate-limit rule for `/api/chat` (Project, Firewall, Custom Rules; the Hobby
-   plan allows one). The app counts questions per visitor in memory, per function instance, which holds
-   for one instance and not for many; the firewall rule holds for all.
+4. Deploy, then add a firewall rate-limit rule for `/api/chat` (Project, Firewall, Custom Rules; the
+   Hobby plan allows one): path equals `/api/chat`, 30 requests per 60 seconds per IP, action Deny. The
+   app counts questions per visitor in memory, per function instance, which holds for one instance and
+   not for many; the firewall rule holds for all. With both, over one connection the 20th question in a
+   minute is the last one answered, the next 10 are turned away by the app (429, with its own message)
+   and the rest of that minute by the firewall (403, `x-vercel-mitigated: deny`, which the page shows as
+   its network notice).
 
 **After the first deploy, check**
 
@@ -283,26 +298,38 @@ retrieval check give identical numbers on both.
 - A burst of questions from one browser is turned away (429) after the limit, and a phone on another
   network is not: visitors are counted by Vercel's `x-vercel-forwarded-for`, not all as one.
 - The function log (Vercel, Logs) has one JSON line per question, with the kind of reply and no question.
+- The address to share is the project's own `*.vercel.app` address (Settings, Domains). Vercel's Standard
+  Deployment Protection asks for a Vercel login at the `<project>-<team>.vercel.app` alias and at every
+  per-deployment address.
 
-**What has been verified, and what only Vercel can show.** `make gate-8` builds a clean Python 3.12
-environment from `requirements.txt` alone and runs `api/index.py` in it: none of the build libraries
-is installed or imported, the bundle is 259 MB, the app starts and answers in a few seconds using
-about 215 MB, advice is refused, personal data is blocked, the visitor header is what the limit counts, the
-security headers and the size limit hold. The Vercel files are checked against the code (the headers,
-the bundle's contents, the build script, the Python version, the requirements), and the whole test
-suite passes on Python 3.11 and 3.12. Not verifiable here: that Vercel's build runs the fetch and
-carries the model into the function, that it routes `/api/*` and sets the visitor header as its
-documentation says, its cold start, and Groq from Vercel. Each fails loudly, with the reason in the
+**What has been verified.** `make gate-8` builds a clean Python 3.12 environment from
+`requirements.txt` alone and runs `api/index.py` in it: none of the build libraries is installed or
+imported, the app starts and answers in a few seconds using about 215 MB, advice is refused, personal
+data is blocked, the visitor header is what the limit counts, and the security headers and the size
+limit hold. The Vercel files are checked against the code (the headers, the bundle's contents, the
+build script, the Python version, the requirements), and the whole test suite passes on Python 3.11
+and 3.12. **The first deployment (2026-12-05) then showed, on Vercel itself:** the build command runs
+in Vercel's build image (its `python3` is 3.9) and fetches the model with its SHA-256 checked; the
+model reaches the function; `/api/*` goes to the function and everything else comes from the CDN with
+the same five security headers; an answer takes about 150 ms warm (round trip from outside) and the
+first request after a deploy took 2.0 to 2.2 s; `x-vercel-forwarded-for` identifies one visitor (over
+one connection 20 questions were answered and the 21st was turned away with a 429 and a
+`retry-after`); and the page, the refusals, the personal-data block, the 413 and the 404 behave as
+they do locally. **Not verified:** Groq from Vercel (the deployment runs with `ALLOW_NO_LLM=true`), a
+deployment started by a Git push (the first was uploaded with Vercel's API from a clean copy of the
+commit), and the cold start after a long idle. A failure is loud, with the reason in the build or
 function log:
 
 | Symptom | Likely cause |
 |---|---|
-| The build fails at `fetch_serving_assets.py` | no `python3` in the build image: set the Build Command to `python scripts/fetch_serving_assets.py`. Or huggingface.co is unreachable: set `SERVING_ASSETS_BASE_URL` to a mirror |
+| The build fails at `fetch_serving_assets.py` | huggingface.co is unreachable from the build: set `SERVING_ASSETS_BASE_URL` to a mirror. (The build image has `python3`, version 3.9, which the script supports) |
 | `/api/health` is 500 and the log says "serving model file(s) ... not found" | the downloaded model was not carried into the function: the build log should say "fetched", and `vercel.json` includes `serving/**` |
 | The log says "GROQ_API_KEY is not set" | set `ALLOW_NO_LLM=true`, or a key |
 | 503 and the page shows the maintenance notice | `serving/index` is not in the deployment: run `make export`, commit, push |
 | Everyone is turned away together | the function does not see visitors' addresses: `CLIENT_IP_HEADER` must be `x-vercel-forwarded-for` (the default there) |
-| The deployment is over the size limit | something heavy reached `requirements.txt`: `python scripts/check_slim_runtime.py` shows the bundle |
+| The build stops with `[LAMBDA_SIZE_EXCEEDED]` and "225 MB" | `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` is not set for the environment being built (Settings, Environment Variables): set it and redeploy |
+| The function is far over 297 MB | something heavy reached `requirements.txt`: `python scripts/check_slim_runtime.py` shows the bundle |
+| A Vercel login page instead of the app | the address is covered by Deployment Protection: use the project's own `*.vercel.app` address (Settings, Domains) or a custom domain |
 
 To refresh the data for Vercel, run `make refresh` here (it needs torch and groww.in), commit what it
 changed (`data/processed`, `data/chunks.jsonl`, `serving/index`, and the golden set and report if they

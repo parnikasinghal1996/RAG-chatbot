@@ -340,7 +340,7 @@ The router is rule-based so it is fast and deterministic. An optional LLM classi
 
 ### 5.7 Serving on Vercel (Phase 8: `app/serving.py`, `api/index.py`, `rag/embedder.py`, `common/vectorstore.py`)
 
-**Why a second path.** A Vercel Python function may hold [500 MB](https://vercel.com/changelog/python-vercel-functions-bundle-size-limit-increased-to-500mb) uncompressed. The built path (torch, sentence-transformers, Chroma) installs to about 6 GB (with CUDA wheels; torch alone is over 1 GB) and uses 910 MB of memory, and it takes 10 to 90 s to load, which every cold serverless instance would repeat. The serving path runs the same model and the same retrieval code in 259 MB (packages 171 MB, the 90 MB model, the project) and about 215 MB of memory, and starts in 1 to 3 s.
+**Why a second path.** A Vercel Python function is limited in size: the [changelog](https://vercel.com/changelog/python-vercel-functions-bundle-size-limit-increased-to-500mb) says 500 MB, but this project's first build was held to 225 MB and the serving path measured 297 MB there, so it runs as a [Large Function](https://vercel.com/changelog/vercel-functions-can-now-be-up-to-5-gb-in-package-size) (beta; the project variable `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` switches it on). The built path (torch, sentence-transformers, Chroma) installs to about 6 GB (with CUDA wheels; torch alone is over 1 GB) and uses 910 MB of memory, and it takes 10 to 90 s to load, which every cold serverless instance would repeat. The serving path runs the same model and the same retrieval code in 259 MB (packages 171 MB, the 90 MB model, the project) and about 215 MB of memory, and starts in 1 to 3 s.
 
 **What differs, and what does not.** `Settings.vector_backend` is `chroma` (default) or `files`. Only two things are chosen by it, in `rag/retrieve.py`: the collection and the embedding model. Everything else (query preparation, the retriever's filters, merging and ordering, the router, generation, the validators, composing, the API) is the same code.
 
@@ -358,7 +358,7 @@ The router is rule-based so it is fast and deterministic. An optional LLM classi
 
 **The visitor's address.** The rate limit counts a request against the connection's address. Behind Vercel that is Vercel's, so `CLIENT_IP_HEADER` names a header that Vercel's own proxy writes (`x-vercel-forwarded-for`); the first address in it, if it is an address, is the visitor. A header that is not configured is never believed, and a value that is not an address is ignored, so neither can be used to get a fresh allowance. The limiter is in memory, per function instance: a firewall rule on `/api/chat` is the limit that holds for all instances.
 
-**Tested here, and not.** `scripts/check_slim_runtime.py` (in `make gate-8`) builds a clean Python 3.12 environment from `requirements.txt` alone and runs `api/index.py` under uvicorn in it. `tests/test_slim_imports.py` runs the whole app, over HTTP, in an interpreter where importing any build library raises. The whole suite passes on Python 3.11 and 3.12. What only a deployment shows: that Vercel runs the build command and carries the fetched model into the function, that it routes and sets headers as documented, its cold start, and Groq from there. Each of these fails with a message in the function log (README, "Deploying on Vercel").
+**Tested here, and on Vercel.** `scripts/check_slim_runtime.py` (in `make gate-8`) builds a clean Python 3.12 environment from `requirements.txt` alone and runs `api/index.py` under uvicorn in it. `tests/test_slim_imports.py` runs the whole app, over HTTP, in an interpreter where importing any build library raises. The whole suite passes on Python 3.11 and 3.12. The first deployment (Phase 9) then showed that Vercel runs the build command (in an image whose `python3` is 3.9) and that the fetched model reaches the function, that `/api/*` is routed to it, that `x-vercel-forwarded-for` identifies the visitor, and that a cold request takes about 2 s. It also showed that the size limit applies as 225 MB until Large Functions is switched on, which this section had assumed was 500 MB. Not shown: Groq from Vercel, and a deployment started by a Git push (README, "Deploying on Vercel").
 
 ---
 
@@ -450,7 +450,7 @@ Link targets for refusals (advice, performance, out-of-scope, PII) live in `conf
 - Footprint: CPU-only torch plus MiniLM (~90 MB) is well under 1 GB RAM. Warm the model at startup so the first request is not slow.
 - Optional Docker image: pre-download the embedding model at build time and mount `data/` as a volume.
 - **Hosts needed:** `groww.in` (P1 only), `huggingface.co` (one-time model download, or use a pre-cached model; on Vercel, at build time), `api.groq.com` (runtime), PyPI.
-- **Vercel** (Phase 8): a static page and one function on the serving path, section 5.7. Measured footprint: 259 MB bundle, about 215 MB memory, start in 1 to 3 s, against 6 GB, 910 MB and 10 to 90 s on the built path.
+- **Vercel** (Phase 8): a static page and one function on the serving path, section 5.7. Measured footprint: 259 MB bundle (297 MB as Vercel counts it), about 215 MB memory, start in 1 to 3 s, against 6 GB, 910 MB and 10 to 90 s on the built path.
 
 ---
 
@@ -471,8 +471,9 @@ Link targets for refusals (advice, performance, out-of-scope, PII) live in `conf
 | Index rebuilt, not updated | Cannot go stale or half-updated | Seconds of rebuild time |
 | Vanilla JS front end | One process, no build tooling | Less polish than a React app |
 | Stateless, single-turn | Simplest privacy story | "And its exit load?" follow-ups unsupported (PRD open question 5) |
-| A second, smaller serving path (ONNX and files) instead of torch and Chroma on Vercel | A Python function holds 500 MB; the built path is over 1 GB even without CUDA | Two paths to keep equal: the parity tests, the export check and the gate do that |
+| A second, smaller serving path (ONNX and files) instead of torch and Chroma on Vercel | A Python function is limited in size (225 MB on this account until Large Functions is on; 500 MB in the changelog); the built path is over 1 GB even without CUDA | Two paths to keep equal: the parity tests, the export check and the gate do that |
 | The model is fetched at build time, pinned by hash, not committed | 90 MB of binary stays out of git history; the build gets exactly the tested bytes or stops | The build needs huggingface.co |
+| Large Functions (beta), switched on by a project variable | The serving path is 297 MB as Vercel counts it, over the 225 MB standard size; getting under it needs another model or a download at start-up | A beta feature, and a variable every project that builds this repository must have (`vercel.json` cannot carry it); the fallbacks are a quantised model (23 MB, evaluated again) or fetching the model when the function starts |
 
 ---
 

@@ -10,7 +10,9 @@ that file alone (no torch, no sentence-transformers, no Chroma, no pytest), star
 are absent and never imported, the app starts from the files and answers, the rate limit counts
 visitors by Vercel's header, the security headers and the size limit hold, and the bundle (the
 packages plus the project files ``vercel.json`` and ``.vercelignore`` let through) is under the
-500 MB limit for Python functions. It prints the start-up time and the memory the process uses.
+500 MB that Vercel's changelog gives for Python functions. (Vercel's own build held the first
+deployment to 225 MB and counted this bundle as 297 MB against the 259 MB here: see the README,
+"The size limit".) It prints the start-up time and the memory the process uses.
 Only the standard library is used here.
 """
 
@@ -31,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-LIMIT_MB = 500  # Vercel's limit for the uncompressed bundle of a Python function
+LIMIT_MB = 500  # the changelog's limit; a Hobby build was held to 225 MB (see the README)
 BUDGET_MB = 400  # what this check allows, so another platform's wheels cannot tip it over
 MEMORY_BUDGET_MB = 600  # a Hobby function has 2 GB; this is a tripwire, not the limit
 START_BUDGET_S = 60
