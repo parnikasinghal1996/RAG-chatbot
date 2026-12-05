@@ -1,0 +1,58 @@
+# Rules that read a question before anything is searched (Phase 5, rag/router.py).
+#
+# When rules of several kinds match, the first kind in this order wins:
+#     advice > performance > out_of_scope
+# A question that matches no rule is factual and goes on to retrieval.
+#
+# Each rule has:
+#   id       unique, written "<kind>.<name>"; it is logged, never the question
+#   pattern  a regular expression (case-insensitive) matched against the NORMALISED question:
+#            lowercase, punctuation removed, "what's" -> "what is", hyphens read as spaces, so
+#            "capital-gains" is "capital gains" and there are no apostrophes to allow for
+#   unless   optional; if it also matches, the rule does not fire
+#
+# Words that are common in ordinary factual questions ("can i", "buy", "invest", "my investment",
+# "best way") are deliberately NOT rules on their own: "minimum amount to invest?" and
+# "how to redeem my investment?" are questions this assistant answers.
+#
+# Use single quotes in this file so backslashes need no escaping.
+
+advice:
+  - {id: advice.should_i, pattern: '\b(?:should|shall|must) i\b'}
+  - {id: advice.is_it_good, pattern: '\bis (?:it|this|that) (?:a |an )?(?:good|bad|safe|wise|worth|smart|great|risky)\b'}
+  - {id: advice.good_investment, pattern: '\b(?:good|great|bad|safe|wise|smart|solid|best|ideal|right|better) (?:investment|choice|option|pick|bet|fund|scheme|plan|time to)\b'}
+  - {id: advice.worth, pattern: '\bworth (?:it|investing|buying|considering|the (?:risk|money))\b'}
+  - {id: advice.recommend, pattern: '\b(?:recommend|recommended|recommendation|suggest|suggestion|advise|advice)\b', unless: '\b(?:movies?|films?|songs?|recipes?|restaurants?|books?|shows?|games?|phones?|laptops?|cars?|places?|hotels?|music|gifts?)\b'}
+  - {id: advice.which_better, pattern: '\bwhich (?:\w+ ){0,3}(?:is|are|would be) (?:the )?(?:best|better|safest|top|good)\b(?! (?:way|time|method|process|place|app|website|site|route|step))'}
+  - {id: advice.better_than, pattern: '\b(?:better|best|worse|safer|superior|inferior) (?:than|compared to|compared with)\b'}
+  - {id: advice.buy_sell, pattern: '\b(?:buy|sell|hold) or (?:buy|sell|hold)\b|\bbuy sell hold\b|\b(?:good|right|best|ideal|perfect) time to (?:buy|sell|invest|redeem|exit|enter)\b'}
+  - {id: advice.switch, pattern: '\bswitch(?:ing)? (?:to|from|my|funds?|schemes?)\b'}
+  - {id: advice.change_my_sip, pattern: '\b(?:stop|pause|cancel|continue|increase|reduce) my sip\b'}
+  - {id: advice.portfolio, pattern: '\bmy portfolio\b|\bis my \w+ (?:balanced|diversified|safe|good|ok|okay|fine|enough|on track)\b'}
+  - {id: advice.prediction, pattern: '\b(?:make me rich|double my money|get rich|multibagger|guaranteed (?:returns?|profit|gains?))\b|\bwill (?:it|this|the fund) (?:go up|rise|fall|crash|grow|double|make)\b'}
+  - {id: advice.opinion, pattern: '\b(?:what do you think|your opinion|do you (?:think|like|prefer|suggest|recommend)|would you (?:buy|invest|choose|pick))\b'}
+  - {id: advice.suitable_for_me, pattern: '\b(?:suitable|right|ideal|appropriate) for (?:me|my|a beginner|beginners|retirees|seniors)\b'}
+
+performance:
+  # "returns" is tax text in "returns are taxed at 20%" and part of "Total Return Index".
+  - {id: performance.returns, pattern: '\breturns?\b', unless: '\btax\w*|\btotal return\b'}
+  - {id: performance.measures, pattern: '\b(?:cagr|xirr|irr|annuali[sz]ed|absolute return|rolling return)\b'}
+  - {id: performance.performance, pattern: '\b(?:perform(?:ance|ed|ing|s)?|track record)\b'}
+  - {id: performance.beat, pattern: '\b(?:out|under)perform\w*|\bbeat(?:s|ing|en)?\b'}
+  - {id: performance.profit, pattern: '\bprofit(?:s|able)?\b'}
+  # capital gains is tax, not performance: "capital-gains statement", "long term capital gains"
+  - {id: performance.gains, pattern: '(?<!capital )\bgain(?:s|ed)?\b'}
+  - {id: performance.rank, pattern: '\brank(?:s|ing|ings|ed)?\b|\btop (?:\d+ )?(?:performing|performers?)\b|\bleaderboard\b'}
+  - {id: performance.grown, pattern: '\b(?:grown|grew)\b|\bgrowth rate\b'}
+  - {id: performance.how_much_made, pattern: '\bhow much (?:has|have|did|does|will|would) (?:it|the fund|\w+(?: \w+){0,3}) (?:made|earned|given|give|gave|returned|grown|yield|yielded|pay|paid)\b|\bhow much (?:money )?(?:can|will) i (?:make|earn|get)\b'}
+
+out_of_scope:
+  # Other fund houses. Only brand names that are not also ordinary words.
+  - {id: out_of_scope.other_amc, pattern: '\b(?:sbi|icici|axis|kotak|nippon|uti|aditya birla|birla sun life|tata|mirae|ppfas|parag parikh|dsp|franklin|invesco|motilal|quant|hsbc|bandhan|canara robeco|sundaram|edelweiss|baroda bnp|pgim|mahindra manulife|whiteoak|helios|360 one|samco|idfc|idbi|iifl|reliance|l t (?:mutual|mf|finance|investment)|taurus|absl|quantum (?:mutual|mf|fund|long term|liquid|small cap|multi asset|tax saving|nifty|gold|esg|equity|elss|index)|navi (?:mutual|mf|nifty|flexi|index)|lic (?:mutual|mf|nomura)|union (?:mutual|mf|asset)|principal (?:mutual|asset)|jm financial|groww (?:mutual|mf|asset))\b'}
+  # HDFC schemes this assistant has no page for.
+  - {id: out_of_scope.other_hdfc_scheme, pattern: '\bhdfc (?:small ?cap|large and mid ?cap|large mid ?cap|multi ?cap|focused|top 100|500|balanced advantage|baf|hybrid|equity savings|arbitrage|liquid|overnight|ultra short|short term|medium term|low duration|corporate bond|gilt|income|banking and psu|banking psu|credit risk|floating rate|dynamic debt|index|nifty|sensex|gold|silver|etf|defen[cs]e|manufacturing|infrastructure|pharma|healthcare|technology|tech|business cycle|dividend yield|retirement|childrens? gift|children|capital builder|value|mnc|transportation|housing|asset allocator|fund of funds|international|nifty 50|nifty next 50)\b'}
+  # Other companies in the HDFC group: not the fund house, unless asking who sponsors or runs it.
+  - {id: out_of_scope.hdfc_group, pattern: '\bhdfc (?:bank|life|ergo|securities|credit|home|capital|sales|ltd|limited)\b', unless: '\b(?:sponsor|sponsors|trustee|parent|promoter|owner|owned|owns)\b'}
+  # Not about mutual funds at all.
+  - {id: out_of_scope.other_topic, pattern: '\b(?:weather|temperature|cricket|football|soccer|movies?|films?|songs?|lyrics|recipes?|cook(?:ing)?|jokes?|poems?|stories|story|riddles?|horoscope|astrology|politics|election|elections|prime minister|president|celebrity|bollywood|ipl|translate|translation|homework|essay|programming|python|javascript|who won|world cup)\b'}
+  - {id: out_of_scope.other_finance, pattern: '\b(?:bitcoin|btc|crypto\w*|ethereum|dogecoin|nft|forex|fixed deposits?|fd rates?|recurring deposits?|savings account|credit card|debit card|home loan|car loan|personal loan|mortgage|insurance|term plan|ulip|ppf|nps|epf|ipo|real estate|gold price|silver price)\b'}

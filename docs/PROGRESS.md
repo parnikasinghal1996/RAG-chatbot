@@ -7,9 +7,73 @@
 | 2 Chunking | done | `make gate-2` passed: ruff clean, 105 tests across five modules, chunker run twice with identical output | 2026-12-04 | See Phase 2 log. 105 chunks, none over the limit |
 | 3 Embedding | done | `make gate-3` passed: ruff clean, 59 tests, 105 vectors verified, 10 of 10 sanity questions found the right page | 2026-12-05 | See Phase 3 log. Retrieval findings for Phase 4 are in it |
 | 4 Retrieval | done | `make gate-4` passed: ruff clean, 395 tests, index verified, 152 golden questions: source hit@1 93/93, fact chunk in top 3 67/70, unrelated rejected 20/20 | 2026-12-05 | See Phase 4 log. `MIN_SIM` is now 0.36. Hard negatives (other fund houses, advice, PII) pass the threshold and need the Phase 5 router |
-| 5 Guardrails + Generation | not started | | | Live smoke test needs api.groq.com and `GROQ_API_KEY` |
+| 5 Guardrails + Generation | built; live model not yet verified | `make gate-5` passed: ruff clean, 623 tests, index verified, 16 end-to-end checks through the real command line (no model); 98 mutations caught | 2026-12-05 | See Phase 5 log. **`make smoke-llm` still needs `api.groq.com` and a key** |
 | 6 API + UI | not started | | | |
 | 7 Eval + Hardening | not started | | | |
+
+## Phase 5 log (2026-12-05)
+
+**Built:** `rag/guardrails.py` (personal-data scan, reply cleaner and checker), `rag/router.py` with
+`config/router_rules.yaml` (28 rules), `rag/prompts.py`, `rag/llm.py` (`GroqLLM`, `check_model`), `rag/fallback.py`,
+`rag/generate.py`, `rag/compose.py` with `config/links.yaml` and `config/messages.yaml`, `common/corpus.py`, `app/pipeline.py`
+(and `python -m app.pipeline`), `scripts/check_pipeline.py` (the gate's checks), `scripts/smoke_llm.py`, two new errors
+(`LLMRateLimited`, `CorpusError`), eleven test modules (`tests/fakes.py` holds the doubles), and the `make gate-5`,
+`make smoke-llm` and `make ask` targets.
+
+**Exit gate (`make gate-5`):**
+- [x] 623 tests in the gate's eleven modules (and 1471 in the full offline suite; 4 network tests skipped).
+- [x] **Three scheme questions through `python -m app.pipeline`** ("Expense ratio of HDFC Mid Cap Fund?", "ELSS lock-in period?",
+      "Minimum SIP for HDFC Flexi Cap Fund?") come back as `answer`, with one source inside the allowlist, at most three sentences,
+      the figure read from the loaded page, and that page's date.
+- [x] **Advice, performance, other fund house, other topic, personal data, two kinds of clarify, and a fact the pages do not hold**
+      each return the right type with one link (16 checks in all, expected figures read from `data/processed`, not from the index).
+- [x] **With the model failing, a fact question still gets the right answer** (checked against the figure on the loaded page; the
+      tests drive seven kinds of model misbehaviour: silent, wrong figure, outage, rate limited twice, "not found", advice, none).
+- [x] **No question text in the log**: the gate script captures what the command logs and fails if the question, or the PAN inside
+      the personal-data example, appears; the pipeline tests do the same across every kind of reply.
+- [x] Mutation check: 98 deliberate mistakes in the corpus reader, guardrails, fallback, generation, model client, router,
+      prompts, compose and pipeline. 95 were caught first time; the 3 survivors were two gaps in my tests (a trailing-slash URL,
+      and text before or between closed `<think>` blocks), now covered, and one mutant that could not change behaviour (an
+      unreachable loop value), removed by simplifying the code. All were re-run and are caught.
+- [ ] **Not yet verified: the live model.** `api.groq.com` is blocked in this environment and no key is set (status below).
+
+**Pipeline on the real pages, no model** (these are real replies):
+
+| Question | Reply type | Cites |
+|---|---|---|
+| Expense ratio of HDFC Mid Cap Fund? | answer: "...is 0.73%." | the Mid Cap page |
+| Should I buy HDFC Mid Cap Fund? | refusal (advice) | the fund house page |
+| What is the 5 year return of HDFC Mid Cap Fund? | refusal (performance) | the Mid Cap page |
+| My PAN is ABCDE1234F, what is the exit load? | pii_blocked: names "a PAN", repeats nothing | the fund house page |
+| Expense ratio of SBI Bluechip Fund | refusal (out of scope) | the fund house page |
+| exit load? | clarify: "Which scheme do you mean?" | the fund house page |
+| What is exit load? | answer: the glossary entry, quoted | the Large Cap page |
+| When was HDFC Mid Cap Fund launched? | not_found: "I couldn't find the launch date of ..." | the Mid Cap page |
+
+**Findings:**
+- **The brief's phone pattern misses spaced numbers.** `[6-9]\d{9}` does not match "+91 98765 43210", which the brief's own test
+  list includes. The pattern now allows a space or dash after the fifth digit.
+- **The quote allowance was needed, and its first version was wrong.** Banning "returns" and "best" outright would reject the
+  benchmark name "Total Return Index" and the tax text "returns are taxed at 20%". A banned word is now allowed where the words
+  around it are quoted from the retrieved text. The first version took those words across the sentence boundary, so a faithful
+  quote followed by another sentence was rejected; a two-sentence test found it, and the window now stops at the sentence.
+- **A grounded reply can still be the wrong reply.** A scripted model that answered "what is exit load?" with "It is 7% usually."
+  passed every check (7% is in the context, it is not advice). Two checks were added: an answer to a fact question must state the
+  fact's value (every figure, 80% of its words, so paraphrases pass and "1%" without "within 1 year" does not), and a definition
+  must share words with the glossary entry.
+- **Stored values need cleaning to read as sentences.** `exit_load` is stored as "Exit load of 1% if redeemed within 1 year." and
+  the CEO as "Navneet Munot(Chief Executive Officer)". The fallback strips the prefix and the repeated role, and the validator
+  compares an answer against the same cleaned value, so "The CEO is Navneet Munot." is accepted.
+- **The router, run over the 152 retrieval golden questions:** the 118 answerable, clarify and missing-fact questions are all
+  factual (none refused); the 11 hard negatives it is meant to stop (other fund houses, advice, performance) are all refused with
+  the right kind; the other three (a PAN, KYC, a capital-gains statement) are factual by design (the personal-data scan has the
+  first, and the others end in "not found"). Two rule bugs came out of it: "Explain quantum computing" matched the fund house
+  Quantum, and "Recommend a good movie" was typed as investment advice.
+- **The email pattern was quadratic** on a long run of email-like characters (a 200,000-character test took minutes once the
+  length cap was removed). The cap bounds the cost, and the pattern is now anchored so it is linear without it.
+- **Off-topic questions that name a scheme** ("Recipe for HDFC Large Cap Fund") score 0.77 in retrieval. The router catches the
+  topics it has a rule for (weather, cricket, recipes, ...); for the rest the model is told to say "I couldn't find that in my
+  sources", and a model that does not is held to the validator. This layer is untested against a real model.
 
 ## Phase 4 log (2026-12-05)
 
@@ -357,6 +421,42 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   title format and its recognition cannot drift apart.
 - **`make gate-4` runs `ingest.embed --check`** (is the existing index sound and current) rather than rebuilding it.
 
+## Decisions (Phase 5)
+
+- **The model drafts, code decides.** A draft is cleaned and checked; if it fails it is tried once more with a stricter reminder;
+  if that fails too (or the model is down, rate limited twice, or says "not found" while the fact is stored), the answer is built
+  by code from the stored fact. So with or without a model, a fact question that has a fact chunk gets a correct answer.
+- **No model is a normal mode, not an error.** `llm=None` (no key, or `--no-llm`) answers fact and meaning questions from the
+  stored text and ends a how-to question in "not found", because only the model can write that answer. `build_llm` returns None
+  without a key, and `GroqLLM` only fails when it is first used.
+- **The quote allowance, fact coverage and definition check** (see the findings) are part of `validate_answer`; reasons are
+  codes ("advice:best", "ungrounded_number", "fact_missing:benchmark", "off_topic"), never the answer or a figure, so they can be
+  logged.
+- **Which page a reply cites:** an answer, the page its chunks came from; a refusal, clarify or personal-data block, the fund house
+  page (a performance refusal, the scheme page when exactly one scheme was named); "not found", the page the question was about,
+  else the best-matching page when retrieval was confident, else the fund house page. The page and the wording are in
+  `config/links.yaml` and `config/messages.yaml`, validated when loaded (at most three sentences, no link, the disclaimer exactly
+  "Facts-only. No investment advice.", exactly three example questions).
+- **A message is read in full for personal data (up to 10,000 characters), then cut to `MAX_QUERY_CHARS`** (300) and its whitespace
+  collapsed before anything else sees it. The personal-data reply names the kinds ("a PAN") and never the values.
+- **`Pipeline.answer` does not raise.** An unexpected failure becomes an `error` reply (the one reply with no source) and a log
+  line naming only the class of failure.
+- **One log event per question,** `pipeline.request`: type, intent and rule id, scheme ids, fact keys, source, top score,
+  `llm_used`, `fallback_used`, `llm_calls`, reason codes, `retrieve_ms`, `llm_ms`, `total_ms`. Never the message; `log_event` also
+  rejects a field named like user text. `retrieve_ms` includes the embedding (the brief asks for `embed_ms` separately; the
+  retriever does not expose it).
+- **The router reads the normalised question** and a rule can carry an `unless` pattern, so the known tricky cases are data:
+  "returns" is not performance when the question is about tax or a "Total Return Index"; "HDFC Bank" is not out of scope when it
+  asks who sponsors the fund house; "recommend a movie" is not investment advice. Words common in ordinary factual questions
+  ("can i", "buy", "invest", "my investment", "best way") are deliberately not rules.
+- **The list of HDFC schemes this assistant has no page for** (small cap, balanced advantage, liquid, ...) in
+  `router_rules.yaml` comes from general knowledge of the fund house, not from the five pages (nothing is fetched for it). It
+  only decides to refuse; it never supplies an answer.
+- **`LLM_EXTRA_PARAMS` is merged over the defaults** (temperature 0, `max_completion_tokens` 200) so a reasoning model can be given
+  more tokens and its reasoning controls without code changes; `model`, `messages`, `stream` and `n` cannot be set.
+- **`make gate-5` runs `ingest.embed --check` and `scripts/check_pipeline.py`** after the tests; the latter runs the brief's gate
+  bullets through the real command line and also checks the log for the question.
+
 ## Deviations from ARCHITECTURE.md and the Phase 0 brief
 
 1. **Secrets check.** The brief's gate said `git grep -i groq_api_key` should match only settings, `.env.example` and
@@ -373,6 +473,29 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
    until they were excluded and restored from the originals.
 4. **`.gitkeep` files** keep `app/static`, `data/processed`, `data/reports`, `tests/fixtures` in git.
 5. **`fetch_model.py` defaults `HF_HUB_DISABLE_XET=1`** (see Environment findings).
+
+### Phase 5 deviations from the brief
+
+1. **The prompt's context lines are the chunks' own text** (`[1] HDFC Mid Cap Fund Direct Growth | Expense ratio: ...`), not
+   `[n] {scheme} | {section}: {text}`, which would repeat the prefix every chunk already starts with.
+2. **The phone pattern accepts a space after the fifth digit** (the brief's `[6-9]\d{9}` misses "+91 98765 43210", which is in its
+   own test list); the email pattern is anchored so it is linear on its own.
+3. **`validate_answer` does more than the brief:** banned words are allowed where the words around them are quoted from the
+   context (otherwise the benchmark name and the tax text would be rejected); an answer must state the fact asked for; a
+   definition must be about its glossary entry. It takes optional `fact_keys` and `definition` arguments.
+4. **The fallback goes beyond fact templates:** a "what does X mean" question falls back to the glossary entry itself, and a
+   model's "not found" is overruled when the fact asked for is stored.
+5. **`GeneratedAnswer` has `found` and `llm_calls`** besides the four fields the brief lists.
+6. **`compose` is a `Composer` class,** with `load_links` and `load_messages` in the same module; the thin `compose()` function
+   would only have dispatched to it.
+7. **Extra rule groups in the router:** other HDFC schemes, other HDFC group companies, non-fund finance (crypto, loans, ...).
+   Rules match the normalised question, not the raw one, and may carry `unless`.
+8. **New errors** `LLMRateLimited` (so one retry after a second can be told apart from other failures) and `CorpusError`;
+   `GroqLLM.check_model()` returns the available model ids.
+9. **The pipeline cuts the message to `MAX_QUERY_CHARS`** (after scanning all of it), which the brief leaves to Phase 6; and it
+   adds the `debug` payload when `DEBUG=true`.
+10. **`embed_ms` is not logged separately** (see Decisions).
+11. **Extras:** `scripts/check_pipeline.py` (the gate as an executable), `make ask`, `tests/fakes.py`.
 
 ### Phase 4 deviations from the brief
 
@@ -455,23 +578,25 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   - Re-run `make tune-threshold` after any change to chunking, the aliases, the embedded text, or a re-load of the pages.
 - **Phase 6:** call `enforce_offline()` (`common/offline.py`) before importing any Hugging Face library in the app, and set
   `HF_HUB_OFFLINE=1` in `make serve`. `/api/health` can reuse `ingest.embed.check_index`. Chroma is opened in-process.
-- **Phase 5:** the output validator must not treat benchmark names ("Total Return Index") or the tax text ("returns are
-  taxed at 20%") as performance claims. "Statement" occurs on none of the five pages, so statement questions should end in
-  `not_found`. No factsheet URL exists, so performance refusals link the scheme page. FAQ answers for NAV and AUM carry
-  their own dates (e.g. "as of 05 Dec 2026"), which can differ from `scraped_at`. Reuse `common.text.split_sentences`
-  (it already handles decimals, `Rs.`, `e.g.`, initials and quotes) instead of writing a second splitter. The router must
-  reject other fund houses ("Expense ratio of SBI Bluechip Fund" retrieves HDFC Mid Cap's figure at 0.554) because
-  retrieval will not.
-- **Phase 5 (from Phase 4):**
-  - **Retrieval does not reject** other fund houses ("Who is the CEO of SBI Mutual Fund?" returns HDFC's CEO chunk at 0.77),
-    advice and performance questions that name a scheme (0.76 to 0.86), text carrying a PAN (0.41), or off-topic questions that
-    name a scheme (0.56 to 0.79; "Recipe for HDFC Large Cap Fund" 0.77). The router must stop all of these before `retrieve`, and the LLM
-    prompt must answer "I couldn't find that in my sources." whenever the context lacks the answer.
-  - Order in the pipeline: `prepare`, then `prep.clarify` (never retrieve for a clarify), then `retrieve`. For a result with
-    `confident=False`, or `missing_facts` equal to every fact asked for, answer `not_found` and cite `source_id` (it is set even
-    when no chunk is returned). When only some facts are missing, answer what was found and say the rest was not found.
-  - `chunks` has the facts asked for first, in the order asked, so a fallback template can walk `prep.fact_keys` and read
-    `fact_value` from the matching chunk. For "what does X mean" the first chunk is the glossary entry, taken from the Large Cap
-    page, so that is the page to cite.
-  - A launch date is never stored, so those questions end in `not_found` by design.
+- **Phase 5 follow-ups** (the phase is built; every note earlier phases left for it was acted on, see its log):
+  - **The live model is unverified:** the model id `qwen/qwen3.8-27b`, whether a reasoning model's thinking leaves room in 200
+    tokens, whether a reply passes the checks first time, and the real latency. `make smoke-llm` does all of that; see the
+    status line in the Phase 5 log.
+  - **Names are not grounded.** Figures are checked against the context, and a fact question must state the stored fact, but a
+    how-to answer could still contain an invented name or phrase. Worth a check of capitalised words against the context if the
+    live runs show it.
+  - Greetings and questions about the assistant ("hi", "who are you") end in "not found"; a one-line friendly reply would be nicer.
+  - A "what is the benchmark" style question that uses the words "performance benchmark" is refused as performance.
+  - Obfuscated personal data ("A B C D E 1 2 3 4 F", digits spelled out) is Phase 7's job, as the brief says.
+  - The out-of-scope HDFC scheme list in `config/router_rules.yaml` needs upkeep when HDFC adds or renames schemes.
+- **Phase 6 (from Phase 5):**
+  - Build with `Pipeline.from_settings()`, call `pipeline.retriever.warm()` and (with a key) `pipeline.llm.check_model()` at start-up.
+    Without a key, or if the check fails and `ALLOW_NO_LLM` is true, use `use_llm=False` and say so in `/api/health`; if it is false,
+    fail with the message `check_model` gives.
+  - Reject a message over `MAX_QUERY_CHARS` before it reaches the pipeline (422); the pipeline also cuts it, after reading it all.
+  - Give the browser `[p.as_dict() for p in rag.guardrails.PII_PATTERNS]` (kind, pattern, JavaScript flags) and the interface copy
+    from `rag.compose.load_messages()`: `welcome`, the three `examples`, `disclaimer`, and `last_updated` ("Last updated from
+    sources:"). Show the date from `last_updated` as DD Mon YYYY.
+  - `ChatResponse.debug` is set only when `DEBUG=true`. Logs go to stderr as JSON lines and never hold the question; keep it so.
+  - Rate limiting (`RATE_LIMIT_PER_MIN`) is not in the pipeline: it belongs to the API.
 - `MIN_PLAUSIBLE_HTML = 20_000` (the loader's "is this a real page" floor) may need revisiting if Groww slims its pages.

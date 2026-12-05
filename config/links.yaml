@@ -1,0 +1,19 @@
+# Which page each kind of reply cites. Every reply carries exactly one source link, and apart from
+# a factsheet link found on a page itself, it is always one of the five allowlisted pages.
+#
+# An answer always cites the page its chunks came from; the kinds below are for everything else.
+#
+# Each value is one of:
+#   resolved   the page the question was about (the scheme or the fund house it named); the fund
+#              house page if it named none or several
+#   scheme     the one scheme the question named; the fund house page if none or several
+#   factsheet  a factsheet link found on that scheme's own page, else the scheme page, else the
+#              fund house page (none of the five pages has one today)
+#   amc        the fund house overview page
+#   <id>       a fixed allowlisted page, such as hdfc-large-cap
+advice: amc
+performance: factsheet
+out_of_scope: amc
+pii: amc
+clarify: amc
+not_found: resolved

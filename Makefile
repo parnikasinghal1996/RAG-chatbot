@@ -11,7 +11,7 @@ NOT_IMPL = echo "not implemented yet (phase $(1))"; exit 1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup check-env load discover chunk embed ingest check-retrieval tune-threshold serve eval smoke-llm refresh \
+.PHONY: help setup check-env load discover chunk embed ingest check-retrieval tune-threshold ask serve eval smoke-llm refresh \
 	test test-network lint gate-0 gate-1 gate-2 gate-3 gate-4 gate-5 gate-6 gate-7
 
 help: ## Show targets
@@ -54,8 +54,11 @@ serve: ## Phase 6: run the API and UI
 eval: ## Phase 7: golden-set evaluation
 	@$(call NOT_IMPL,7)
 
-smoke-llm: ## Phase 5: live Groq smoke test (needs GROQ_API_KEY)
-	@$(call NOT_IMPL,5)
+ask: ## Phase 5: one question through the whole pipeline: make ask Q="Expense ratio of HDFC Mid Cap Fund?" [NO_LLM=1]
+	$(PY) -m app.pipeline $(if $(NO_LLM),--no-llm,) "$(Q)"
+
+smoke-llm: ## Phase 5: five real questions against Groq (needs GROQ_API_KEY and api.groq.com)
+	$(PY) scripts/smoke_llm.py
 
 refresh: ingest eval ## Reload data, rebuild the index, re-run the evaluation
 
@@ -98,8 +101,11 @@ gate-4: ## Phase 4 exit gate: the existing index is sound, tests pass, the golde
 	$(PY) -m ingest.embed --check
 	$(PY) scripts/check_retrieval.py
 
-gate-5:
-	@$(call NOT_IMPL,5)
+gate-5: ## Phase 5 exit gate: tests, then the real pipeline on the real pages with no model
+	$(RUFF) check .
+	$(PYTEST) tests/test_guardrails.py tests/test_router.py tests/test_prompts.py tests/test_llm.py tests/test_fallback.py tests/test_generate.py tests/test_compose.py tests/test_corpus.py tests/test_pipeline.py tests/test_check_pipeline.py tests/test_smoke_llm.py -q
+	$(PY) -m ingest.embed --check
+	$(PY) scripts/check_pipeline.py
 
 gate-6:
 	@$(call NOT_IMPL,6)

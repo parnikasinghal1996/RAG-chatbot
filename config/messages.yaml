@@ -1,0 +1,44 @@
+# Everything the assistant says that is not an answer taken from its sources (Phase 5), and the
+# interface copy Phase 6 shows. Each message is at most three sentences of plain text and holds no
+# link: the one link of a reply is its source. Placeholders in braces are filled in by code.
+#   {schemes}  the four schemes, e.g. "HDFC Large Cap, HDFC Flexi Cap, HDFC ELSS and HDFC Mid Cap"
+#   {example}  the first example question
+#   {what}     what was not found, e.g. "the launch date of HDFC Mid Cap Fund Direct Growth"
+#   {kinds}    what personal data was seen, e.g. "a PAN and a phone number"
+
+refusal:
+  advice: "I can only share facts about these schemes, not investment advice. For general learning, see the HDFC Mutual Fund page linked below."
+  performance: "I can't compare or calculate returns or performance. You can see the latest figures on the scheme page linked below."
+  out_of_scope: "I only cover {schemes}, plus the HDFC Mutual Fund overview page. For anything else, please start from the page linked below."
+
+clarify:
+  no_scheme: "Which scheme do you mean? I can answer for {schemes}."
+  multiple_schemes: "I can answer about one scheme at a time. Which would you like: {schemes}?"
+  empty: "Please type a question, for example: {example}"
+
+not_found:
+  generic: "I couldn't find that in my sources. I can only answer from the HDFC Mutual Fund pages I have; the most relevant one is linked below."
+  fact: "I couldn't find {what} in my sources."
+
+pii_blocked: "Your message looks like it contains personal information ({kinds}). Please don't share PAN, Aadhaar, account numbers, phone numbers, emails or OTPs. I haven't processed or stored it; please ask again without them."
+
+# How each kind of personal data is named in the message above.
+kinds:
+  pan: "a PAN"
+  aadhaar: "an Aadhaar number"
+  phone: "a phone number"
+  email: "an email address"
+  otp: "an OTP"
+  account: "an account number"
+
+error: "Something went wrong on our side. Please try again in a moment."
+
+# Interface copy (Phase 6).
+ui:
+  welcome: "Hi! Ask me factual questions about HDFC Mutual Fund schemes."
+  examples:
+    - "Expense ratio of HDFC Mid Cap Fund?"
+    - "ELSS lock-in period?"
+    - "Minimum SIP for HDFC Flexi Cap Fund?"
+  disclaimer: "Facts-only. No investment advice."
+  last_updated: "Last updated from sources:"

@@ -41,3 +41,11 @@ class IndexMissing(IndexMismatch):
 
 class LLMUnavailable(AppError):
     """The LLM could not be reached or returned an unusable response."""
+
+
+class LLMRateLimited(LLMUnavailable):
+    """The LLM provider is rate limiting us; one more try after a short wait may work."""
+
+
+class CorpusError(AppError):
+    """The processed documents needed to cite the sources are missing or not as expected."""
