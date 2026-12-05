@@ -19,8 +19,9 @@ them is followed.
 
 ## Quick start
 
-You need Python 3.11. `make setup` installs the dependencies and caches the embedding model
-(`all-MiniLM-L6-v2`, about 90 MB); it needs PyPI and huggingface.co once. `make ingest` loads the five
+You need Python 3.11 or 3.12. `make setup` installs the dependencies and caches the embedding
+model (`all-MiniLM-L6-v2`, about 90 MB, and its ONNX export for the serving path); it needs PyPI
+and huggingface.co once. `make ingest` loads the five
 pages and builds the search index; it needs groww.in once. After that the app runs without the network
 (apart from the optional Groq model).
 
@@ -58,16 +59,19 @@ Each build stage has its own target and its own exit gate (`make gate-N`).
 | `make load` | Phase 1: load the five pages (`OFFLINE=1` re-parses `data/raw`) |
 | `make chunk` | Phase 2: split them into fact and section chunks |
 | `make embed` | Phase 3: embed the chunks into ChromaDB and verify the index |
-| `make ingest` | Phases 1 to 3 in order |
+| `make export` | Phase 8: export that index to `serving/index`, the files the serving path reads (`CHECK=1` only checks) |
+| `make serving-assets` | Phase 8: fetch the ONNX model and tokenizer into `serving/model`, checked by SHA-256 |
+| `make ingest` | Phases 1 to 3 in order, then `make export` |
 | `make check-retrieval` | Phase 4: the golden questions against the retrieval targets |
 | `make ask Q="..."` | Phase 5: one question through the whole pipeline (`NO_LLM=1` for facts only) |
 | `make smoke-llm` | Phase 5: five questions against the real Groq model (needs a key) |
 | `make serve` | Phase 6: the API and the chat page |
+| `make serve-files` | Phase 8: the same, served as Vercel serves it: from the files and the ONNX model, with no torch or Chroma |
 | `make golden` | Phase 7: rebuild `eval/golden.jsonl` from the loaded pages (`CHECK=1` only checks that it is current) |
 | `make eval` | Phase 7: the golden-set evaluation; writes `eval/report.md` and `eval/report.json` (`NO_LLM=1`: stored facts only) |
 | `make refresh` | Phase 7: `make ingest`, then `make eval`: reload the pages, rebuild the index, run the evaluation again |
 | `make test`, `make test-network` | the offline test suite; also the tests that need the network |
-| `make gate-0` ... `make gate-7` | each phase's exit gate; `gate-7` is the release check |
+| `make gate-0` ... `make gate-8` | each phase's exit gate; `gate-7` is the release check, `gate-8` the check that the Vercel build works |
 
 The browser tests (`pytest tests/e2e -q -m e2e`, part of `make gate-6` and `make gate-7`) drive a real
 Chromium against a real server on the real index, with the model off. They need Playwright:
@@ -87,9 +91,11 @@ Settings come from the environment or `.env` (see `.env.example`, which document
 | `ALLOW_NO_LLM` | `false` | `true`: start with stored facts only when the model cannot be used |
 | `EMBED_MODEL`, `EMBED_MODEL_PATH` | MiniLM, `models/all-MiniLM-L6-v2` | the embedding model and where it is cached |
 | `CHROMA_PATH`, `COLLECTION` | `data/chroma`, `hdfc_mf_faq` | the vector index |
+| `VECTOR_BACKEND`, `SERVING_DIR` | `chroma`, `serving` | `files` reads the index from `serving/index` and embeds with the ONNX model in `serving/model` (the Vercel path) |
 | `TOP_K`, `MIN_SIM` | `4`, `0.36` | chunks kept, and the similarity below which nothing counts as found |
 | `MAX_QUERY_CHARS` | `300` | the longest question accepted |
 | `RATE_LIMIT_PER_MIN` | `20` | questions per minute from one address |
+| `CLIENT_IP_HEADER` | none | the header that holds the visitor's address when the host's own proxy writes it (on Vercel `x-vercel-forwarded-for`, set automatically); never believed unless set |
 | `DEBUG` | `false` | `true` adds a `debug` object to each reply |
 | `LOG_QUERIES` | `false` | reserved; questions are never logged |
 
@@ -228,6 +234,80 @@ Each of these is exercised by the test suite (`tests/test_failure_drills.py`, `t
 | No index (never built, deleted, being rebuilt) | starts anyway: `/api/health` is 503 `unhealthy`, `/api/chat` is 503, the page shows a maintenance notice |
 | The index was built with another embedding model, the model is missing, or the index is damaged | refuses to start and says what to run (`make embed`, `make setup`) |
 
+## Deploying on Vercel
+
+The page is static (`public/`, served by Vercel's CDN) and the API is one Python function
+(`api/index.py`). That function cannot carry torch or Chroma: Vercel's limit for a Python function is
+[500 MB](https://vercel.com/changelog/python-vercel-functions-bundle-size-limit-increased-to-500mb)
+and torch alone is more. So it runs a smaller path that gives the same answers: the embedding model
+runs from its ONNX export (onnxruntime, tokenizers, numpy) and the index is read from files instead of
+Chroma. `requirements.txt` is exactly what the function installs; `requirements-build.txt` is the
+full set for building the index and running the tests.
+
+| | Built path (`make serve`) | Serving path (Vercel, `make serve-files`) |
+|---|---|---|
+| Embeddings | sentence-transformers on torch | the official ONNX export on onnxruntime |
+| Index | Chroma, `data/chroma` | `serving/index`, an export of it (`make export`) |
+| Needs | `requirements-build.txt` | `requirements.txt` |
+| Installed size, memory | about 6 GB, 910 MB | a 259 MB bundle, about 215 MB |
+
+They give the same answers. The vectors differ by 1e-7, and `tests/test_serving_parity.py` puts
+both paths through the 199 questions of the golden sets and the demo script: the same chunks, in the
+same order, with the same scores, and the same replies word for word. The golden evaluation and the
+retrieval check give identical numbers on both.
+
+**Steps**
+
+1. Push the repository to GitHub, GitLab or Bitbucket (it has no remote yet).
+2. In Vercel, add a project from it and leave the settings alone: `vercel.json` sets the framework to
+   Other, the function (`/api/*` goes to `api/index.py`, 60 s at most) and the build command
+   `python3 scripts/fetch_serving_assets.py`, which downloads the 90 MB model from huggingface.co and
+   checks it against the SHA-256 pinned in `serving/assets.json`. The page comes from `public/`, and
+   Python is 3.12 (`.python-version`).
+3. Set the environment variables (Project Settings):
+
+   | Variable | Value |
+   |---|---|
+   | `ALLOW_NO_LLM` | `true` to answer from the stored facts with no model (what has been tested). Otherwise leave it unset and set `GROQ_API_KEY` and `GROQ_MODEL`: the model path has not been tried against the real service (see Known limitations). Without either the function refuses to start, as the app does anywhere |
+   | `RATE_LIMIT_PER_MIN`, `LLM_TIMEOUT_S` | optional; `20` and `15` |
+
+   Leave `DEBUG` unset: it adds internals to every reply.
+4. Deploy, then add a WAF rate-limit rule for `/api/chat` (Project, Firewall, Custom Rules; the Hobby
+   plan allows one). The app counts questions per visitor in memory, per function instance, which holds
+   for one instance and not for many; the firewall rule holds for all.
+
+**After the first deploy, check**
+
+- `/api/health` on the deployment shows `"index_count": 105`, and `"status": "degraded"` (no model) or `"ok"`.
+- The page loads and an example question answers, with one source link and the date.
+- A burst of questions from one browser is turned away (429) after the limit, and a phone on another
+  network is not: visitors are counted by Vercel's `x-vercel-forwarded-for`, not all as one.
+- The function log (Vercel, Logs) has one JSON line per question, with the kind of reply and no question.
+
+**What has been verified, and what only Vercel can show.** `make gate-8` builds a clean Python 3.12
+environment from `requirements.txt` alone and runs `api/index.py` in it: none of the build libraries
+is installed or imported, the bundle is 259 MB, the app starts and answers in a few seconds using
+about 215 MB, advice is refused, personal data is blocked, the visitor header is what the limit counts, the
+security headers and the size limit hold. The Vercel files are checked against the code (the headers,
+the bundle's contents, the build script, the Python version, the requirements), and the whole test
+suite passes on Python 3.11 and 3.12. Not verifiable here: that Vercel's build runs the fetch and
+carries the model into the function, that it routes `/api/*` and sets the visitor header as its
+documentation says, its cold start, and Groq from Vercel. Each fails loudly, with the reason in the
+function log:
+
+| Symptom | Likely cause |
+|---|---|
+| The build fails at `fetch_serving_assets.py` | no `python3` in the build image: set the Build Command to `python scripts/fetch_serving_assets.py`. Or huggingface.co is unreachable: set `SERVING_ASSETS_BASE_URL` to a mirror |
+| `/api/health` is 500 and the log says "serving model file(s) ... not found" | the downloaded model was not carried into the function: the build log should say "fetched", and `vercel.json` includes `serving/**` |
+| The log says "GROQ_API_KEY is not set" | set `ALLOW_NO_LLM=true`, or a key |
+| 503 and the page shows the maintenance notice | `serving/index` is not in the deployment: run `make export`, commit, push |
+| Everyone is turned away together | the function does not see visitors' addresses: `CLIENT_IP_HEADER` must be `x-vercel-forwarded-for` (the default there) |
+| The deployment is over the size limit | something heavy reached `requirements.txt`: `python scripts/check_slim_runtime.py` shows the bundle |
+
+To refresh the data for Vercel, run `make refresh` here (it needs torch and groww.in), commit what it
+changed (`data/processed`, `data/chunks.jsonl`, `serving/index`, and the golden set and report if they
+moved) and push: Vercel builds from the repository.
+
 ## Known limitations
 
 - The data is a **snapshot**: "last updated" is the day the pages were loaded, and a note appears beside
@@ -249,21 +329,32 @@ Each of these is exercised by the test suite (`tests/test_failure_drills.py`, `t
 - The golden set was generated from the pages, so it shows that the assistant reproduces what the pages
   say, not that the pages are right; its questions were written by the developer and have not had an
   independent review.
-- The rate limit is kept in memory, per process: with several workers each has its own allowance.
+- The rate limit is kept in memory, per process (on Vercel, per function instance): with several each
+  has its own allowance. A firewall rule in front is the limit that holds for all of them.
+- **Nothing has run on Vercel itself.** The serving path is tested against everything that can be
+  reproduced here (see Deploying on Vercel), but the first deployment is the first time it meets the
+  platform.
 
 ## Repository layout
 
 ```
 app/        the web app: main.py (routes), runtime.py (start-up), schemas.py, ratelimit.py,
-            pipeline.py (one question, end to end), static/ (the chat page)
-rag/        query preparation, retrieval, the router, guardrails, the model client, composing replies
+            pipeline.py (one question, end to end), serving.py (the app as Vercel runs it)
+api/        index.py: the Vercel function, one line that builds the serving app
+public/     the chat page (index.html, app.js, styles.css): static files, served by Vercel's CDN
+serving/    what the serving path reads: index/ (the exported vectors), assets.json (the pinned
+            ONNX model), model/ (fetched by the build, git-ignored)
+rag/        query preparation, retrieval, the router, guardrails, the model client, composing replies,
+            embedder.py (the ONNX embedding model for the serving path)
 ingest/     loading the five pages, chunking, embedding
-common/     contracts, errors, logging, the Chroma helpers
+common/     contracts, errors, logging, the Chroma helpers, vectorstore.py (the index as files)
 config/     settings, aliases, router rules, link and message copy
 eval/       the golden sets, the evaluation harness and its committed report, the demo script as data
 scripts/    the gate checks, the smoke test, tuning, the golden-set builder
 tests/      offline tests; tests/e2e drives a browser
 docs/       PRD, architecture, the phase briefs, the progress log, screenshots
+vercel.json, .vercelignore, .python-version      the Vercel project
+requirements.txt (what Vercel installs), requirements-build.txt (everything else)
 ```
 
 ## Release

@@ -42,6 +42,29 @@ def test_defaults():
     assert s.rate_limit_per_min == 20
     assert s.debug is False
     assert s.log_queries is False
+    assert s.vector_backend == "chroma"
+    assert s.serving_dir == PROJECT_ROOT / "serving"
+    assert s.client_ip_header is None
+
+
+def test_the_serving_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("VECTOR_BACKEND", "files")
+    monkeypatch.setenv("SERVING_DIR", "elsewhere")
+    monkeypatch.setenv("CLIENT_IP_HEADER", "x-vercel-forwarded-for")
+    s = Settings(_env_file=None)
+    assert s.vector_backend == "files"
+    assert s.serving_dir == PROJECT_ROOT / "elsewhere"  # relative paths start at the project root
+    assert s.client_ip_header == "x-vercel-forwarded-for"
+
+
+def test_a_backend_that_does_not_exist_is_refused():
+    with pytest.raises(ValidationError):
+        make(vector_backend="sqlite")
+
+
+def test_an_empty_header_name_means_none_is_trusted(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("CLIENT_IP_HEADER", "")
+    assert Settings(_env_file=None).client_ip_header is None
 
 
 def test_derived_data_locations():

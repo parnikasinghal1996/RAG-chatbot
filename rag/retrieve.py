@@ -122,6 +122,24 @@ def _nothing(prep: QueryPrep, source_id: str | None, missing: list[str]) -> Retr
     )
 
 
+def _open_index(settings: Settings) -> Any:
+    """The index the settings name: the Chroma one, or the files the serving path reads."""
+    if settings.vector_backend == "files":
+        from common.vectorstore import ArrayCollection
+
+        return ArrayCollection.load(settings.serving_dir / "index")
+    return get_collection(get_client(settings.chroma_path), settings.collection)
+
+
+def _load_embedder(settings: Settings) -> Any:
+    """The embedding model for that index: sentence-transformers, or the ONNX export of it."""
+    if settings.vector_backend == "files":
+        from rag.embedder import OnnxEmbedder
+
+        return OnnxEmbedder(settings.serving_dir / "model")
+    return load_model()
+
+
 class Retriever:
     """Searches the vector index. The model and the index load on first use, or in ``warm()``."""
 
@@ -151,12 +169,11 @@ class Retriever:
             if self._ready:
                 return
             settings = self.settings
-            collection = self._collection or get_collection(
-                get_client(settings.chroma_path), settings.collection
-            )
+            collection = self._collection or _open_index(settings)
             assert_model_match(collection, settings)
             assert_config_match(collection, config_hash(load_aliases()))
-            self._model = self._model or load_model()  # the slow part, after the cheap checks
+            # the slow part, after the cheap checks
+            self._model = self._model or _load_embedder(settings)
             self._collection = collection
             self._ready = True
 

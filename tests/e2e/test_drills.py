@@ -34,9 +34,9 @@ def expect(target):
 def rebuilding(tmp_path_factory) -> Iterator[Server]:
     """A real server with no index: its folder does not exist."""
     folder = tmp_path_factory.mktemp("rebuilding")
-    with run_server(
-        folder / "server.log", env={"CHROMA_PATH": str(folder / "chroma")}, expect='"unhealthy"'
-    ) as running:
+    # no Chroma index, and no serving index either: whichever backend the run uses finds nothing
+    nowhere = {"CHROMA_PATH": str(folder / "chroma"), "SERVING_DIR": str(folder / "serving")}
+    with run_server(folder / "server.log", env=nowhere, expect='"unhealthy"') as running:
         yield running
 
 

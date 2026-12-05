@@ -1,0 +1,13 @@
+# Everything for building the index and running the whole test suite (Python 3.11 or 3.12): the
+# serving dependencies (requirements.txt) and what only the build needs. `make setup` installs it.
+#
+# torch: the default Linux wheel from PyPI pulls CUDA libraries (several GB). For a small
+# CPU-only install, run this first (needs download.pytorch.org):
+#   pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+torch==2.15.0
+sentence-transformers==6.3.0
+transformers==5.26.0
+chromadb==1.5.9  # pinned deliberately: the cosine-space configuration API differs across versions
+beautifulsoup4==4.15.0
+lxml==6.2.1

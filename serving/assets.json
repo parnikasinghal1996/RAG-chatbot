@@ -1,0 +1,19 @@
+{
+  "note": "The embedding model for the serving path (Phase 8): the official ONNX export of all-MiniLM-L6-v2 and its tokenizer, pinned to one revision of the Hugging Face repository and checked by SHA-256. scripts/fetch_serving_assets.py downloads them into serving/model (git-ignored). Licence: Apache-2.0.",
+  "repo": "sentence-transformers/all-MiniLM-L6-v2",
+  "revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+  "files": [
+    {
+      "remote": "onnx/model.onnx",
+      "local": "model.onnx",
+      "size": 90405214,
+      "sha256": "6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452"
+    },
+    {
+      "remote": "tokenizer.json",
+      "local": "tokenizer.json",
+      "size": 466247,
+      "sha256": "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"
+    }
+  ]
+}

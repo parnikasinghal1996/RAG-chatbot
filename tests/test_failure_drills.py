@@ -416,6 +416,39 @@ def test_the_real_app_with_the_index_deleted_runs_unhealthy_and_logs_why(index_c
     assert "Traceback" not in log and "asked while the index" not in log
 
 
+def test_with_no_serving_index_the_app_starts_unhealthy_and_says_how_to_make_one(tmp_path):
+    settings_ = settings(allow_no_llm=True, vector_backend="files", serving_dir=tmp_path / "empty")
+    runtime = build_runtime(settings_, llm=None)
+    assert runtime.pipeline is None and "make export" in runtime.problem
+    client = TestClient(create_app(runtime))
+    assert client.get("/api/health").status_code == 503
+    assert client.post(CHAT_PATH, json={"message": ASK}).json()["message"] == MESSAGES.maintenance
+
+
+def serving_copy(tmp_path: Path, *, model: bool = False) -> Path:
+    """A private copy of the serving folder: the index, and the model only if asked."""
+    target = tmp_path / "serving"
+    shutil.copytree(PROJECT_ROOT / "serving" / "index", target / "index")
+    if model:
+        shutil.copytree(PROJECT_ROOT / "serving" / "model", target / "model")
+    return target
+
+
+def test_a_damaged_serving_index_stops_the_real_command_with_what_to_run(tmp_path):
+    folder = serving_copy(tmp_path)
+    data = bytearray((folder / "index" / "vectors.npy").read_bytes())
+    data[-1] ^= 0xFF
+    (folder / "index" / "vectors.npy").write_bytes(bytes(data))
+    line = stopped_with(start_command("--no-llm", VECTOR_BACKEND="files", SERVING_DIR=str(folder)))
+    assert "damaged" in line and "vectors.npy" in line
+
+
+def test_a_missing_serving_model_stops_the_real_command_with_what_to_run(tmp_path):
+    folder = serving_copy(tmp_path)  # the index, and no model beside it
+    line = stopped_with(start_command("--no-llm", VECTOR_BACKEND="files", SERVING_DIR=str(folder)))
+    assert "serving model" in line and "fetch_serving_assets" in line
+
+
 # --- 4. GROQ_MODEL is not a model ----------------------------------------------------------------
 
 

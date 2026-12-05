@@ -10,6 +10,97 @@
 | 5 Guardrails + Generation | built; live model not yet verified | `make gate-5` passed: ruff clean, 636 tests (1 network test skipped), index verified, 16 end-to-end checks through the real command line (no model); 98 mutations caught | 2026-12-05 | See Phase 5 log. **`api.groq.com` is reachable now, but no key was provided, so `make smoke-llm` has not run** (how to finish it: "Live model check" in the log) |
 | 6 API + UI | done; live model still unverified | `make gate-6` passed: ruff clean, 340 unit tests, index verified, 11 of 11 demo prompts through the API, 74 browser tests; 110 mutations caught | 2026-12-05 | See Phase 6 log. `make serve` (or `NO_LLM=1 make serve` without a key) runs the page; the README has the quick start |
 | 7 Eval + Hardening | done; live model still unverified, golden set not yet reviewed by a person | `make gate-7` passed: ruff clean, 2365 tests (4 network tests skipped), index verified, golden set current, evaluation on 48 questions with every target met (stored facts, no model), privacy audit clean, 80 browser tests; 142 mutations planted, all now caught or shown equivalent | 2026-12-05 | See Phase 7 log. `eval/report.md` is the committed report; `v0.1.0` is tagged locally. **Yours to do:** the live model check, a review of `eval/golden.jsonl`, the Phase 1 spot-check, and pushing to a remote |
+| 8 Vercel-ready serving | built and checked here, not deployed; live model still unverified | `make gate-8` passed: ruff clean, 2525 tests on Python 3.11 and the same 2525 on 3.12 (4 network tests skipped), a clean Python 3.12 environment built from `requirements.txt` runs the app (14 checks, a 259 MB bundle against Vercel's 500 MB limit, about 215 MB of memory), the serving path gives the same chunks, scores and replies as the built one on 199 questions, the evaluation on 48 questions meets every target (stored facts, no model), 80 browser tests on both backends; 74 mutations planted, all caught | 2026-12-05 | See Phase 8 log. **Not run on Vercel** (no login here, and vercel.com is not reachable from this session): "After the first deploy" in the README is the checklist. **Yours to do:** push to a Git host, import it in Vercel, set `ALLOW_NO_LLM=true` (or a key and a model), add the firewall rule |
+
+## Phase 8 log (2026-12-05)
+
+Asked for: a Vercel-ready version. **Built and checked here, not deployed:** there is no Vercel login in this session and vercel.com is
+not reachable from it, so everything that can be checked without Vercel was checked, and the rest is listed below and in the README.
+
+**Built:**
+- *The serving path*, a second way to run the same app that needs no torch and no Chroma: `rag/embedder.py` (the model from its ONNX
+  export, with onnxruntime, tokenizers and numpy), `common/vectorstore.py` (the index as three files, searched exactly),
+  `scripts/export_serving.py` (Chroma index to `serving/index`, deterministic, with `--check`), `serving/assets.json` and
+  `scripts/fetch_serving_assets.py` (the model and tokenizer, pinned to a Hugging Face revision and SHA-256, standard library only),
+  `Settings.vector_backend` and the retriever's choice between the two.
+- *The Vercel project:* `public/` (the page, moved from `app/static`), `api/index.py` and `app/serving.py` (the function), `vercel.json`,
+  `.vercelignore`, `.python-version` 3.12, and `requirements.txt` cut down to the serving libraries (the full set is
+  `requirements-build.txt`).
+- *The visitor's address:* `CLIENT_IP_HEADER`, so the rate limit can count by Vercel's `x-vercel-forwarded-for`.
+- *Checks:* `scripts/check_slim_runtime.py`, `make gate-8`, and the tests below. `make export`, `make serving-assets` and
+  `make serve-files` are new; `make ingest` ends with the export and `make setup` fetches the serving model.
+- *Tests:* `test_vectorstore`, `test_embedder`, `test_serving_assets`, `test_export_serving`, `test_serving_parity`,
+  `test_serving_app`, `test_slim_imports`, `test_vercel_layout`, `test_check_slim_runtime`, and additions to `test_api` (the visitor's
+  address), `test_settings`, `test_failure_drills` (a damaged serving index or model) and the browser drills (they now point both
+  the Chroma folder and the serving folder at the empty one). README ("Deploying on Vercel", configuration, make targets, layout,
+  limitations) and ARCHITECTURE (5.7, 7, 9, 11, 12) are brought up to date.
+
+**Exit gate (`make gate-8`):**
+- [x] **The serving path gives the same answers.** ONNX vectors differ from torch's by 1.5e-7. `ArrayCollection` was set beside a real
+      Chroma collection (9 filters, 4 result sizes, random queries): same ids, order, texts, metadata, distances. Both backends were asked
+      199 questions (the golden set, the retrieval golden set and the demo prompts, de-duplicated): the same chunks in the same
+      order with the same scores (within 1e-4), and the same replies word for word. The golden evaluation (27 of 27 facts, every target)
+      and the Phase 4 retrieval check (93/93, 67/70, 20/20, 101/101) are identical on both.
+- [x] **It runs in the environment Vercel gives it.** A clean Python 3.12.3 environment built from `requirements.txt` alone (38 packages,
+      pip included; none of torch, sentence-transformers, transformers, Chroma, beautifulsoup4, lxml is installed) runs `api/index.py`
+      under uvicorn: it starts and answers in 1 to 3 s, uses 213 to 219 MB (two runs), answers a fact question, refuses advice, blocks
+      personal data, counts visitors by the Vercel header (another address has its own allowance), sends the security headers, refuses a
+      100 KB request with 413, and importing the app loads none of the build libraries. A second test runs the app, over HTTP, in a
+      process where importing any of them raises.
+- [x] **The bundle fits:** 259 MB (171 MB of packages: onnxruntime 72, numpy 54, tokenizers 12; the 86 MB model; the project's own
+      files), against Vercel's 500 MB limit for Python functions (the script fails the run over 400 MB). The built path installs to 6 GB.
+- [x] **The Vercel files agree with the code** (`tests/test_vercel_layout.py`): the page's headers equal the app's; the bundle holds every
+      file the code reads and leaves nothing it imports out; nothing the build needs is left out of the upload; the build script uses
+      only the standard library and no syntax newer than Python 3.9; the Python version is one Vercel offers; `requirements.txt` holds
+      the serving libraries and none of the build ones; the model is git-ignored and the index is not.
+- [x] **The whole suite passes on Python 3.11 and on Python 3.12** (a full build environment was installed for each): 2525 tests on
+      each (4 network tests skipped). The 80 browser tests pass against a real server on both backends.
+- [x] **The earlier gates still pass** (run again on this branch): `make gate-4` (398 tests, retrieval targets met), `make gate-5` (717 tests with 1 network test skipped, 16 checks through the real command line), `make gate-6` (370 unit tests, 11 of 11 demo prompts, 80 browser tests) and
+      `make gate-7` (2525 tests, golden set current, evaluation on 48 questions with every target met, 80 browser tests).
+- [x] **Mutation check: 74 deliberate mistakes** in the embedder, the file index, the export, the fetch script, the visitor-address code,
+      the serving app, the retriever's choice of backend, the settings, the lazy imports and the Vercel files. 70 were caught first
+      time. The 4 survivors each lacked a test, and have it now: a tie sort that is not stable (it needed ties among many different
+      scores, since numpy leaves an all-equal array in order); a `$in` filter that matched everything (the test data gave every fact the
+      same key); a size check the hash makes redundant until a list's size contradicts its hash; a bundle count that included bytecode.
+      All 74 are caught.
+- [ ] **Not verified: Vercel itself** (see "After the first deploy" in the README): that the build command runs and the downloaded model
+      reaches the function, that `/api/*` is routed and `x-vercel-forwarded-for` set as documented, the cold start, and the 500 MB limit
+      as Vercel measures it.
+- [ ] **Still not verified: the live model** (carried over from Phase 5).
+
+**Measured, built path against serving path** (this sandbox):
+
+| | Built (torch, Chroma) | Serving (ONNX, files) |
+|---|---|---|
+| Installed packages | 6.0 GB (CUDA 3.1 GB, torch 1.2 GB, triton 1.0 GB) | 171 MB |
+| Deployable bundle | does not fit | 259 MB (limit 500) |
+| Memory after start | 910 MB | about 215 MB |
+| Start | 10 s warm, 94 s once from a cold disk | 1 to 3 s |
+| Answer, facts only (golden p50) | 17 ms | 6 ms |
+
+**Findings:**
+- **The sizes decided the design.** torch alone is 1.2 GB and the CUDA libraries it pulls are 3 GB, so there was no way to trim the built
+  path into a Vercel function. The model is only 22 M parameters and the index is 105 vectors, which is why a second path was cheap.
+- **Vercel's documentation disagrees with itself on the limit.** The changelog and the Python page say 500 MB; the general table and
+  older threads still say 250 MB. The bundle is 259 MB: under the first, 9 MB over the second. It was sized against 500 MB. If the
+  lower figure applies, the quickest way under it is a quantised model (23 MB), which changes the vectors and so needs the golden
+  evaluation and the retrieval check run again; excluding `hf_xet` (11 MB, never used at run time) would also nearly do it.
+- **Chroma and the page loader were imported at the top of modules the serving path needs.** `common/chroma.py` imported `chromadb` and
+  `ingest/chunk.py` imported the loader, which imports the scraping libraries. Both are lazy now, and a test fails if either comes back.
+- **The Hub's `tokenizer.json` is not the file `make setup` saved** (466 KB against 711 KB; the second is re-written by
+  sentence-transformers), but they tokenise 126 texts identically, including every chunk, and the parity tests would show it if they
+  ever did not.
+- **Hugging Face's Xet download protocol is blocked by this sandbox's proxy;** a plain HTTPS GET of the same file works, which is what
+  the fetch script does (the hub client needed `HF_HUB_DISABLE_XET=1`).
+- **A search of an array is exact, Chroma's HNSW is not,** but with 105 chunks the two return the same top four for every question
+  tried (the parity test), and the array search is the safer of the two.
+- **Python 3.12 needed no change to the code.** The only edits for it are `.python-version` and the requirement files' comments.
+- **The first version of the tie test could not fail** (an all-equal array stays in order under numpy's quicksort), and the first test
+  data gave every fact the same key; the mutation check found both.
+
+**First deploy** (the README has the same list, with what to do for each): `/api/health` shows 105 chunks; the page answers its example
+questions; a burst from one browser is limited and another network is not; the function log shows one line per question and no
+question. Nothing has been pushed anywhere and the repository has no remote, so Vercel cannot import it until it is pushed.
 
 ## Phase 7 log (2026-12-05)
 
@@ -667,6 +758,46 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   title format and its recognition cannot drift apart.
 - **`make gate-4` runs `ingest.embed --check`** (is the existing index sound and current) rather than rebuilding it.
 
+## Decisions (Phase 8)
+
+- **A second path, not a trimmed first one.** torch alone is 1.2 GB and the CUDA libraries it pulls are 3 GB, so nothing in the built path
+  could be cut to fit a 500 MB function. `Settings.vector_backend` (`chroma` or `files`) chooses two things in `rag/retrieve.py`, the
+  collection and the embedding model; query preparation, the filters, the threshold, generation and every guardrail are the same code
+  on both. The built path stays the one for `make ingest`, the tests and `make serve`.
+- **The same model, from its official ONNX export, not a smaller or different one.** The 105 stored vectors stay valid, the golden
+  evaluation and the retrieval check hold, and `assert_model_match` and `assert_config_match` still guard the index. A quantised
+  model (23 MB) would change the vectors and need those checks run again; it is the fallback if the 250 MB figure turns out to apply.
+- **The array search is exact.** A cosine search over 105 vectors is one matrix product. Ties go to the chunk that comes first (a stable
+  sort), so the order never varies. Chroma's HNSW is approximate; the tests find the same top four on 199 questions.
+- **The index is committed; the model is not.** `serving/index` (229 KB) is deterministic, built by `make export`, and proved current
+  by `export_serving.py --check` (in the gate and in a test). `serving/model` (90 MB) is git-ignored: the build command fetches it, and
+  `serving/assets.json` pins the Hugging Face revision, size and SHA-256 of each file, so a build gets the tested bytes or stops. The
+  fetch script uses only the standard library, because Vercel's build image has nothing of ours installed when it runs.
+- **`api/index.py` with `vercel.json` rewrites and the framework set to "Other", not zero-config detection.** Vercel's search for an entry
+  point includes `app/main.py`, which would start the app with the default settings (Chroma and torch) and fail. The explicit entry
+  point builds the app from `app/serving.py`, whose defaults are the serving ones.
+- **`public/` is the one static folder.** Vercel's CDN serves it; the app serves the same folder when it runs by itself, so the page is the
+  same in both. The CDN's headers come from `vercel.json`, and a test requires them to equal the app's `SECURITY_HEADERS`.
+- **A visitor's address is believed only from a header that was configured.** `CLIENT_IP_HEADER` is empty by default (a header anyone can
+  send must not choose a rate-limit bucket). The serving entry point sets `x-vercel-forwarded-for`, which Vercel's proxy writes. The first
+  value of a comma list is used, it must parse as an address (`ipaddress`), and anything else falls back to the connection's address.
+- **The in-memory limiter stays, and is not the limit on Vercel.** Each function instance counts for itself, so the README asks for a
+  firewall rule on `/api/chat` as the real limit (the Hobby plan allows one).
+- **The bundle is sized against 500 MB with a 400 MB budget.** `scripts/check_slim_runtime.py` counts what Vercel would bundle (the
+  packages without pip, setuptools and bytecode; the project's files minus `excludeFiles` and `.vercelignore`) and fails over 400 MB.
+- **Python 3.12 is pinned** in `.python-version` so that a change of Vercel's default cannot move the project; the clean environment and
+  the whole suite ran on 3.12.3. The development environment stays on 3.11 (`make setup` still prefers `python3.11`).
+- **The build libraries are imported when they are used.** `chromadb` inside `get_client` and `get_collection`, the page loader inside
+  `load_docs` and `build`, so that importing the app needs none of torch, sentence-transformers, transformers, Chroma, beautifulsoup4
+  and lxml. `tests/test_slim_imports.py` runs the whole app over HTTP in a process where importing any of them raises.
+- **`make ingest` ends with `make export`**, so the committed serving index cannot lag the Chroma one; `make setup` installs
+  `requirements-build.txt` and fetches the serving model; `make refresh` is unchanged and so now refreshes the serving index too.
+- **`make gate-8`** runs ruff (check and format), `fetch_serving_assets.py --check`, `export_serving.py --check`, the whole suite,
+  `check_slim_runtime.py` (the clean Python 3.12 environment), the golden evaluation and the retrieval check on the files backend, and
+  the browser tests on the files backend. Gates 4 to 7 still pass on the built path.
+- **No claim about Vercel that was not read or run.** What the documentation says is cited in the README; what only Vercel can show is
+  listed as unverified, with the symptom and the fix for each.
+
 ## Decisions (Phase 7)
 
 - **The golden set is generated, not typed.** `scripts/build_golden.py` reads `data/processed` and writes `eval/golden.jsonl`, so every
@@ -810,6 +941,29 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 4. **`.gitkeep` files** keep `app/static`, `data/processed`, `data/reports`, `tests/fixtures` in git.
 5. **`fetch_model.py` defaults `HF_HUB_DISABLE_XET=1`** (see Environment findings).
 
+### Phase 8 deviations from the brief
+
+The brief for this phase was the request "build the Vercel-ready version" and the plan that went with it (a smaller serving path
+with the same model, an entry point and `vercel.json`, split dependency lists, every gate run again on a new branch, and the
+connecting and deploying left to you). What differs from that, or goes beyond it:
+
+1. **Not deployed, and not tried on Vercel.** The plan left the deploy to you; and no Vercel login or route to vercel.com exists here, so
+   what Vercel does is read from its documentation and listed as unverified (README, "After the first deploy").
+2. **`app/static` is now `public/`**, the folder Vercel serves from its CDN. The Phase 6 tests, README and ARCHITECTURE follow;
+   `STATIC_DIR` in `app/main.py` points at it, and the app logs `app.no_static` instead of failing if it is absent.
+3. **`requirements.txt` is now the serving set**, and the full set is `requirements-build.txt` (`make setup` installs it). Anyone who
+   used `pip install -r requirements.txt` to get the whole app needs the other file for ingest, the tests and `make serve`.
+4. **Earlier code changed:** `common/chroma.py` and `ingest/chunk.py` (imports made lazy), `rag/retrieve.py` (the backend choice),
+   `config/settings.py` (`vector_backend`, `serving_dir`, `client_ip_header`), `app/main.py` (the static folder and the visitor's
+   address), the `Makefile`, `.env.example`, `.gitignore`, `.python-version` (3.12), and the tests that named the old static folder or
+   listed the settings.
+5. **A new Python version for the project file only:** `.python-version` says 3.12; the development environment is still 3.11 and both
+   run the whole suite.
+6. **Extra tests and checks beyond the plan:** the Chroma comparison (`ArrayCollection` against a real collection), the clean-environment
+   run (`check_slim_runtime.py`), the process in which the build libraries cannot be imported, the layout tests, the mutation check
+   (74 mutations), and a README troubleshooting table for the first deploy.
+7. **No release tag.** Phase 7's `v0.1.0` is the last one; none was asked for here.
+
 ### Phase 7 deviations from the brief
 
 1. **48 golden questions, not "about 45"** (the mix the brief lists adds up to 48), and the schema has `extra_facts` and `secret`
@@ -939,10 +1093,10 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 
 ## Parking lot
 
-- **This repository has no git remote** (`git remote` prints nothing), so the eight phase branches and the tag `v0.1.0` exist only
+- **This repository has no git remote** (`git remote` prints nothing), so the nine phase branches and the tag `v0.1.0` exist only
   in the container this session runs in. Cloud containers are reclaimed after a period of inactivity, and a new session starts
-  without this code. Push the branches (one per phase, `phase-0-scaffold` to `phase-7-eval-hardening`) and the tag to a repository
-  you own before relying on them. Nothing has been pushed anywhere.
+  without this code. Push the branches (one per phase, `phase-0-scaffold` to `phase-8-vercel-serving`) and the tag to a repository
+  you own before relying on them; Vercel can only import a repository that has been pushed. Nothing has been pushed anywhere.
 - `LLM_ROUTER` exists in settings but is not implemented in v0.1 (documented in `.env.example`).
 - Add warning and error log levels when a phase needs them.
 - `docs/` holds copies of `PRD.md`, `ARCHITECTURE.md` and `implementation/`; the originals remain in `/home/user`.
@@ -1014,3 +1168,21 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   - **Out of scope by the brief** (so not built): memory across questions, more schemes or fund houses, an LLM router (`LLM_ROUTER` is
     still unused), dark mode, questions in other languages.
   - **Names are not grounded** (Phase 5): figures are checked against the context, but a how-to answer could still contain an invented name.
+- **Phase 8 follow-ups** (the Vercel-ready version is built and checked here; these are what is still open):
+  - **Nothing has run on Vercel.** Whether the build command runs and the downloaded model reaches the function, whether `/api/*` is
+    routed and `x-vercel-forwarded-for` is set as documented, the cold start, and the size limit as Vercel counts it are unverified. The
+    README's "After the first deploy" lists the four checks and its table gives the symptom and the fix for each.
+  - **The bundle limit is documented as 500 MB and as 250 MB.** The bundle is 259 MB. If Vercel enforces 250 MB, exclude `hf_xet` (11 MB,
+    installed with the tokenizers library and unused at run time) and, if that is not enough, use a quantised model (23 MB) and run the
+    golden evaluation and `make check-retrieval` again, since its vectors differ.
+  - **The rate limit is per function instance.** Add the firewall rule on `/api/chat` (README step 4); without it a determined visitor
+    gets a new allowance from each instance Vercel starts.
+  - **The live model is still unverified from here as well** (Phase 5): on Vercel set `ALLOW_NO_LLM=true` for what has been tested, or a
+    key and a model id, and then run `make smoke-llm` and `make eval` with the key set on your machine.
+  - **Refreshing data for Vercel needs torch on a developer's machine:** `make refresh`, then commit `data/processed`, `data/chunks.jsonl`,
+    `serving/index` and the golden set and report if they moved, then push. A person has to remember the export; `make ingest` does it,
+    `export_serving.py --check` (in `make gate-8`) and a test fail if the committed index is stale.
+  - **The build needs huggingface.co** to fetch the model; with no route to it the build stops with the reason. A mirror
+    (`SERVING_ASSETS_BASE_URL`) or committing the model (Git LFS) are the ways round it.
+  - **Vercel's Python versions move** (the documentation I read lists 3.12 as the default and offers 3.13 and 3.14): `.python-version`
+    pins 3.12, to be revisited when Vercel retires it.

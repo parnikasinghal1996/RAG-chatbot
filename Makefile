@@ -9,16 +9,17 @@ OFFLINE ?=
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup check-env load discover chunk embed ingest check-retrieval tune-threshold ask serve golden eval smoke-llm refresh \
-	test test-network lint gate-0 gate-1 gate-2 gate-3 gate-4 gate-5 gate-6 gate-7
+.PHONY: help setup check-env load discover chunk embed export serving-assets ingest check-retrieval tune-threshold ask serve serve-files golden eval smoke-llm refresh \
+	test test-network lint gate-0 gate-1 gate-2 gate-3 gate-4 gate-5 gate-6 gate-7 gate-8
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
 
-setup: ## Create venv, install dependencies, cache the embedding model
+setup: ## Create venv, install dependencies, cache the embedding model and the serving model
 	$(BOOTSTRAP_PY) -m venv $(VENV)
-	$(PY) -m pip install --disable-pip-version-check -r requirements.txt -r requirements-dev.txt
+	$(PY) -m pip install --disable-pip-version-check -r requirements-build.txt -r requirements-dev.txt
 	$(PY) scripts/fetch_model.py
+	$(PY) scripts/fetch_serving_assets.py
 
 check-env: ## Which required hosts are reachable; is a Groq key set
 	$(PY) scripts/check_env.py
@@ -35,10 +36,16 @@ chunk: ## Phase 2: chunk the processed documents into data/chunks.jsonl
 embed: ## Phase 3: embed the chunks into ChromaDB (rebuilds and verifies the index)
 	$(PY) -m ingest.embed
 
+export: ## Phase 8: export the Chroma index to serving/index, the files the serving path reads (CHECK=1: only check)
+	$(PY) scripts/export_serving.py $(if $(CHECK),--check,)
+
+serving-assets: ## Phase 8: fetch the ONNX model and tokenizer into serving/model, checked by SHA-256
+	$(PY) scripts/fetch_serving_assets.py
+
 sanity: ## Phase 3: ten fixed queries against the index (informational)
 	$(PY) scripts/sanity_retrieval.py
 
-ingest: load chunk embed ## Phases 1-3 in order
+ingest: load chunk embed export ## Phases 1-3 in order, then the export the serving path reads
 
 check-retrieval: ## Phase 4: run the golden questions through prepare + retrieve against the targets
 	$(PY) scripts/check_retrieval.py
@@ -51,6 +58,9 @@ serve: ## Phase 6: run the API and the chat page at http://127.0.0.1:8000 (NO_LL
 
 golden: ## Phase 7: rebuild eval/golden.jsonl from the loaded pages (CHECK=1: only check that it is current)
 	$(PY) scripts/build_golden.py $(if $(CHECK),--check,)
+
+serve-files: ## Phase 8: serve the way Vercel does, from the files and the ONNX model (NO_LLM=1: facts only)
+	HF_HUB_OFFLINE=1 VECTOR_BACKEND=files $(PY) -m app.main $(if $(NO_LLM),--no-llm,) $(ARGS)
 
 eval: ## Phase 7: the golden-set evaluation; writes eval/report.md and report.json (NO_LLM=1: facts only)
 	$(PY) eval/run_eval.py --out eval/ $(if $(NO_LLM),--no-llm,)
@@ -123,3 +133,14 @@ gate-7: ## Phase 7 exit gate: lint, every test, the golden set is current, every
 	$(PY) scripts/build_golden.py --check
 	$(PY) eval/run_eval.py --out eval/
 	$(PYTEST) tests/e2e -q -m e2e
+
+gate-8: ## Phase 8 exit gate: the serving path equals the built one, the Vercel files agree, a clean Python 3.12 runs it
+	$(RUFF) check .
+	$(RUFF) format --check .
+	$(PY) scripts/fetch_serving_assets.py --check
+	$(PY) scripts/export_serving.py --check
+	$(PYTEST) -q
+	$(PY) scripts/check_slim_runtime.py
+	VECTOR_BACKEND=files $(PY) eval/run_eval.py --no-llm --out /tmp/hdfc-mf-faq-files-eval
+	VECTOR_BACKEND=files $(PY) scripts/check_retrieval.py
+	VECTOR_BACKEND=files $(PYTEST) tests/e2e -q -m e2e

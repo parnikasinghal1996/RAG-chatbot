@@ -6,7 +6,7 @@
     POST /api/chat    {"message": "..."} -> ChatResponse   (rate limited; stateless, no cookies)
     GET  /api/meta    the copy, the link allowlist and the personal-data patterns the page needs
     GET  /api/health  ok, degraded or unhealthy, with what each part is doing
-    GET  /            the chat page (``app/static``), mounted last so the API routes win
+    GET  /            the chat page (``public/``), mounted last so the API routes win
 
 Privacy: nothing a user types is logged (the pipeline logs the kind of reply and timings), client
 addresses are neither logged nor kept beyond the rate-limit window, and uvicorn's access log, which
@@ -18,6 +18,7 @@ annotations, and the chat handler's body type is built from the settings when th
 """
 
 import argparse
+import ipaddress
 import secrets
 import sys
 from collections.abc import AsyncIterator, Callable
@@ -52,7 +53,9 @@ from config.settings import PROJECT_ROOT, Settings, get_settings
 from ingest.sources import SOURCES
 from rag.guardrails import PII_PATTERNS
 
-STATIC_DIR = PROJECT_ROOT / "app" / "static"
+# The chat page. "public" is where Vercel looks for static files, so the page is served by its
+# CDN there; everywhere else this app serves it itself.
+STATIC_DIR = PROJECT_ROOT / "public"
 CHAT_PATH = "/api/chat"
 # A chat request is JSON holding a message of at most MAX_QUERY_CHARS characters. JSON writes a
 # character in at most 12 bytes (two \uXXXX escapes for one outside the basic plane), so 16 bytes a
@@ -134,12 +137,28 @@ class ChatGuard:
         reject: Callable[[int], Response],
         reject_large: Callable[[], Response],
         max_body: int,
+        client_header: str | None = None,
     ) -> None:
         self.app = app
         self.limiter = limiter
         self.reject = reject  # retry_after_s -> the 429 reply
         self.reject_large = reject_large  # -> the 413 reply
         self.max_body = max_body
+        self.client_header = client_header
+
+    def _client(self, scope: Scope) -> str:
+        """Who the rate limit counts a request against. The connection's address, unless the host
+        names a header that its own proxy sets (``CLIENT_IP_HEADER``, for Vercel
+        ``x-vercel-forwarded-for``) and it holds an address. A header that is not configured is
+        never believed, and a value that is not an address is ignored, so neither can be used to
+        get a fresh allowance."""
+        if self.client_header:
+            value = Headers(scope=scope).get(self.client_header, "").split(",")[0].strip()
+            try:
+                return str(ipaddress.ip_address(value))
+            except ValueError:
+                pass
+        return scope["client"][0] if scope.get("client") else "unknown"
 
     async def _body(self, scope: Scope, receive: Receive) -> bytes | None:
         """The whole request body, or None when it is larger than ``max_body``."""
@@ -164,8 +183,7 @@ class ChatGuard:
             await self.app(scope, receive, send)
             return
         request_id.set(secrets.token_hex(6))
-        client = scope["client"][0] if scope.get("client") else "unknown"
-        decision = self.limiter.check(client)
+        decision = self.limiter.check(self._client(scope))
         if not decision.allowed:
             log_event("api.rejected", reason="rate_limited", retry_after_s=decision.retry_after_s)
             await self.reject(decision.retry_after_s)(scope, receive, send)
@@ -303,6 +321,7 @@ def create_app(
         reject=too_many_requests,
         reject_large=too_large,
         max_body=body_limit(settings.max_query_chars),
+        client_header=settings.client_ip_header,
     )
     app.add_middleware(SecurityHeaders)
 
@@ -355,7 +374,11 @@ def create_app(
         return report
 
     # The page. Mounted last: a route registered above always wins over a file of the same name.
-    app.mount("/", StaticFiles(directory=static_dir or STATIC_DIR, html=True), name="static")
+    page = static_dir or STATIC_DIR
+    if page.is_dir():
+        app.mount("/", StaticFiles(directory=page, html=True), name="static")
+    else:  # a host that serves the page itself (Vercel's CDN) may not ship the folder to the app
+        log_event("app.no_static", folder=str(page))
     return app
 
 

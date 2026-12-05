@@ -15,7 +15,7 @@ from bs4 import BeautifulSoup
 from app.main import CONTENT_SECURITY_POLICY
 from config.settings import PROJECT_ROOT
 
-STATIC = PROJECT_ROOT / "app" / "static"
+STATIC = PROJECT_ROOT / "public"
 HTML = (STATIC / "index.html").read_text(encoding="utf-8")
 CSS = (STATIC / "styles.css").read_text(encoding="utf-8")
 JS = (STATIC / "app.js").read_text(encoding="utf-8")

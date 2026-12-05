@@ -577,6 +577,84 @@ def test_no_client_address_reaches_a_log(make_client, capsys, caplog):
     assert "rate_limited" in everything  # ...though the event itself was logged
 
 
+# --- who a request is counted against ---------------------------------------------------------
+
+HEADER = "x-vercel-forwarded-for"
+
+
+def counted_by_header(make_client, *, header: str | None = HEADER, limit: int = 1):
+    """A client whose app counts requests by ``header`` (or by connection, if None)."""
+    settings = Settings(_env_file=None, rate_limit_per_min=1000, client_ip_header=header)
+    runtime = runtime_for(FakePipeline(), settings=settings)
+    return make_client(runtime=runtime, limiter=SlidingWindowLimiter(limit))
+
+
+def ask(client: TestClient, address: str | None = None, name: str = HEADER) -> int:
+    headers = {} if address is None else {name: address}
+    return client.post(CHAT_PATH, json={"message": "q"}, headers=headers).status_code
+
+
+def test_without_a_trusted_header_no_header_is_believed(make_client):
+    client = counted_by_header(make_client, header=None)
+    assert ask(client, "198.51.100.1") == 200
+    assert ask(client, "198.51.100.2") == 429  # a new address in a header buys nothing
+    assert ask(client, "198.51.100.3", name="x-forwarded-for") == 429
+    assert ask(client, "198.51.100.4", name="x-real-ip") == 429
+
+
+def test_with_a_trusted_header_each_address_in_it_has_its_own_allowance(make_client):
+    client = counted_by_header(make_client)
+    assert ask(client, "198.51.100.1") == 200
+    assert ask(client, "198.51.100.2") == 200
+    assert ask(client, "198.51.100.1") == 429
+    assert ask(client, "198.51.100.2") == 429
+
+
+def test_the_first_address_of_a_list_is_the_visitor_and_spaces_do_not_matter(make_client):
+    client = counted_by_header(make_client)
+    assert ask(client, "198.51.100.1, 10.0.0.1, 10.0.0.2") == 200
+    assert ask(client, "  198.51.100.1  ") == 429
+    assert ask(client, "198.51.100.1,203.0.113.9") == 429
+    assert ask(client, "203.0.113.9, 198.51.100.1") == 200  # a different first address
+
+
+def test_one_address_written_two_ways_is_one_visitor(make_client):
+    client = counted_by_header(make_client)
+    assert ask(client, "2001:DB8::1") == 200
+    assert ask(client, "2001:db8:0:0:0:0:0:1") == 429
+    assert ask(client, "2001:0db8::0001") == 429
+
+
+def test_the_header_name_is_not_case_sensitive(make_client):
+    client = counted_by_header(make_client)
+    assert ask(client, "198.51.100.1", name="X-Vercel-Forwarded-For") == 200
+    assert ask(client, "198.51.100.1", name="x-VERCEL-forwarded-FOR") == 429
+
+
+@pytest.mark.parametrize(
+    "junk",
+    ["not-an-address", "999.1.1.1", "1.2.3.4.5", "", " ", ",", "198.51.100.1:8080", "<script>"],
+)
+def test_a_value_that_is_not_an_address_falls_back_to_the_connection(make_client, junk):
+    client = counted_by_header(make_client)
+    assert ask(client) == 200  # counted against the connection's address
+    assert ask(client, junk) == 429  # junk cannot be used to look like someone else
+
+
+def test_a_missing_header_is_counted_against_the_connection(make_client):
+    client = counted_by_header(make_client)
+    assert ask(client) == 200 and ask(client) == 429
+
+
+def test_an_address_in_the_header_reaches_no_log(make_client, capsys, caplog):
+    client = counted_by_header(make_client)
+    for _ in range(3):
+        ask(client, "203.0.113.77")  # accepted once, then limited
+    captured = capsys.readouterr()
+    everything = captured.out + captured.err + caplog.text
+    assert "203.0.113.77" not in everything and "rate_limited" in everything
+
+
 # --- request size -----------------------------------------------------------------------------
 
 LIMIT = body_limit(SETTINGS.max_query_chars)

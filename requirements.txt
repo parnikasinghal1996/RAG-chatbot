@@ -1,20 +1,17 @@
-# Direct dependencies, pinned from the first successful install (Python 3.11).
-# Transitive dependencies are left to pip so the file stays portable across platforms.
+# What the serving path needs (Phase 8): this is the file Vercel installs, so it holds no torch, no
+# sentence-transformers, no Chroma and no scraping libraries. The embedding model runs from its
+# ONNX export (onnxruntime and tokenizers) and the index is read from files (serving/index).
+# The full set, for building the index and running the whole test suite, is requirements-build.txt.
 #
-# torch: the default Linux wheel from PyPI pulls CUDA libraries (several GB). For a small
-# CPU-only install, run this first (needs download.pytorch.org):
-#   pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
-torch==2.15.0
-sentence-transformers==6.3.0
-transformers==5.26.0
-chromadb==1.5.9  # pinned deliberately: the cosine-space configuration API differs across versions
-groq==1.7.0
+# Direct dependencies, pinned from the first successful install. Transitive dependencies are left
+# to pip so the file stays portable across platforms.
 fastapi==0.165.1
-uvicorn==0.55.0
+uvicorn==0.55.0  # `python -m app.main` and `make serve`; Vercel runs the app itself
 pydantic==2.14.4
 pydantic-settings==2.16.4
-httpx==0.29.0
-beautifulsoup4==4.15.0
-lxml==6.2.1
 PyYAML==6.0.4
+groq==1.7.0
+httpx==0.29.0
 numpy==2.4.6
+onnxruntime==1.32.0
+tokenizers==0.23.3

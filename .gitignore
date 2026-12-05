@@ -15,3 +15,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .coverage
+
+# the serving model (Phase 8), fetched by scripts/fetch_serving_assets.py
+serving/model/

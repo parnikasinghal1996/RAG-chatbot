@@ -6,16 +6,15 @@ Three guarantees live here:
   would download its own model) can never be used by accident: queries must pass vectors.
 - ``assert_model_match`` and ``assert_config_match`` refuse an index that was not built the way
   queries assume, instead of silently returning wrong similarities.
+
+``chromadb`` is imported only where it is used (``get_client``, ``get_collection``), so the checks
+and constants here can be used by the serving path, which has no Chroma installed (Phase 8).
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-
-import chromadb
-from chromadb.config import Settings as ChromaSettings
-from chromadb.errors import NotFoundError
 
 from common.errors import IndexMismatch, IndexMissing
 from config.settings import Settings
@@ -27,6 +26,9 @@ STAGING_SUFFIX = "__staging"  # a rebuild is assembled here, then swapped in
 
 def get_client(path: Path | str) -> Any:
     """A persistent client at ``path`` with anonymised telemetry switched off."""
+    import chromadb
+    from chromadb.config import Settings as ChromaSettings
+
     return chromadb.PersistentClient(
         path=str(path), settings=ChromaSettings(anonymized_telemetry=False)
     )
@@ -38,6 +40,8 @@ def collection_names(client: Any) -> list[str]:
 
 def get_collection(client: Any, name: str) -> Any:
     """Open an existing collection, with no embedding function (queries must pass vectors)."""
+    from chromadb.errors import NotFoundError
+
     try:
         return client.get_collection(name, embedding_function=None)
     except NotFoundError as exc:

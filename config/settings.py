@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     collection: str = Field(
         default="hdfc_mf_faq", pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,498}[a-zA-Z0-9]$"
     )
+    # Phase 8: where the retriever finds its vectors and its embedding model. "chroma" is the index
+    # that is built and verified (needs torch and Chroma); "files" is the export of it that the
+    # serving path reads with onnxruntime and numpy alone (serving/index, serving/model).
+    vector_backend: Literal["chroma", "files"] = "chroma"
+    serving_dir: Path = PROJECT_ROOT / "serving"
 
     # --- Retrieval ---
     top_k: int = Field(default=4, ge=1)
@@ -53,12 +58,16 @@ class Settings(BaseSettings):
     # --- API ---
     max_query_chars: int = Field(default=300, ge=1)
     rate_limit_per_min: int = Field(default=20, ge=1)
+    # The request header that holds the visitor's address, for hosts whose own proxy sets it and
+    # cannot be bypassed (Vercel: x-vercel-forwarded-for). Unset, no header is believed: a client
+    # could write anything in one, so the rate limit would be its own to set.
+    client_ip_header: str | None = None
 
     # --- Diagnostics ---
     debug: bool = False
     log_queries: bool = False
 
-    @field_validator("embed_model_path", "chroma_path")
+    @field_validator("embed_model_path", "chroma_path", "serving_dir")
     @classmethod
     def _anchor_to_project_root(cls, value: Path) -> Path:
         return value if value.is_absolute() else PROJECT_ROOT / value

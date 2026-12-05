@@ -73,14 +73,15 @@ Companion to `PRD.md`. Audience: the coding agent and reviewers building the dem
 
 | Concern | Choice | Notes |
 |---|---|---|
-| Language | Python 3.11+ | Pin all versions in `requirements.txt` |
+| Language | Python 3.11 or 3.12 | Pin all versions. `requirements.txt` is the serving set (what Vercel installs), `requirements-build.txt` adds what building the index and running the tests need |
 | HTTP fetch | `httpx` | Identifiable User-Agent, timeouts, no auto-crawl |
 | HTML/JSON parse | `beautifulsoup4` + `lxml`, stdlib `json` | `playwright` only as a fallback (optional extra) |
 | Embeddings | `sentence-transformers` (CPU torch), `sentence-transformers/all-MiniLM-L6-v2` | 384-d, normalized, 256-token input limit |
 | Vector DB | `chromadb` `PersistentClient` | Cosine space; pin version (the config API for cosine differs across versions) |
+| Serving path (Phase 8) | `onnxruntime` + `tokenizers` + `numpy`; the index as files | The official ONNX export of the same model, and an export of the Chroma index (`serving/index`), so a function needs neither torch nor Chroma (5.7) |
 | LLM | `groq` SDK, model from `GROQ_MODEL` (brief: `qwen/qwen3.8-27b`, unverified) | Behind an `LLMClient` interface so the model is swappable |
 | API | `fastapi` + `uvicorn`, `pydantic`, `pydantic-settings` | Single process |
-| UI | Static HTML/CSS/vanilla JS served by FastAPI | No build step; the API contract allows swapping in React later |
+| UI | Static HTML/CSS/vanilla JS in `public/`, served by FastAPI or by Vercel's CDN | No build step; the API contract allows swapping in React later |
 | Tests | `pytest` | One test module per phase |
 
 ---
@@ -93,7 +94,10 @@ hdfc-mf-faq/
 │   ├── main.py            # FastAPI app, routes, startup checks
 │   ├── schemas.py         # ChatRequest / ChatResponse (Pydantic)
 │   ├── pipeline.py        # orchestrates the online flow (steps 2-7)
-│   └── static/            # index.html, app.js, styles.css
+│   └── serving.py         # the app as Vercel runs it (Phase 8)
+├── api/index.py           # the Vercel function: app = build_serving_app()
+├── public/                # index.html, app.js, styles.css (static; Vercel's CDN serves them)
+├── serving/               # index/ (exported vectors), assets.json (the pinned ONNX model), model/ (fetched)
 ├── ingest/                # OFFLINE phases
 │   ├── sources.py         # the 5-URL allowlist (hard-coded)
 │   ├── extract.py         # __NEXT_DATA__ / DOM / Playwright extractors
@@ -105,6 +109,7 @@ hdfc-mf-faq/
 │   ├── router.py          # rule-based intent classification
 │   ├── query_prep.py      # alias expansion, scheme + fact_key detection
 │   ├── retrieve.py        # P4
+│   ├── embedder.py        # the ONNX embedding model for the serving path (Phase 8)
 │   ├── prompts.py
 │   ├── generate.py        # P5: Groq call, sanitize, fallback
 │   └── compose.py         # builds ChatResponse (source + date + disclaimer)
@@ -118,7 +123,9 @@ hdfc-mf-faq/
 ├── tests/                 # test_load.py test_chunk.py test_embed.py test_retrieve.py
 │                          # test_guardrails.py test_router.py test_api.py
 ├── scripts/sanity_retrieval.py
-├── Makefile  .env.example  requirements.txt  README.md
+├── Makefile  .env.example  README.md
+├── requirements.txt  requirements-build.txt
+├── vercel.json  .vercelignore  .python-version
 ```
 
 `Makefile` targets: `load`, `chunk`, `embed`, `ingest` (all three), `check-retrieval`, `serve`, `eval`, `test`.
@@ -331,6 +338,30 @@ The router is rule-based so it is fast and deterministic. An optional LLM classi
 
 ---
 
+### 5.7 Serving on Vercel (Phase 8: `app/serving.py`, `api/index.py`, `rag/embedder.py`, `common/vectorstore.py`)
+
+**Why a second path.** A Vercel Python function may hold [500 MB](https://vercel.com/changelog/python-vercel-functions-bundle-size-limit-increased-to-500mb) uncompressed. The built path (torch, sentence-transformers, Chroma) installs to about 6 GB (with CUDA wheels; torch alone is over 1 GB) and uses 910 MB of memory, and it takes 10 to 90 s to load, which every cold serverless instance would repeat. The serving path runs the same model and the same retrieval code in 259 MB (packages 171 MB, the 90 MB model, the project) and about 215 MB of memory, and starts in 1 to 3 s.
+
+**What differs, and what does not.** `Settings.vector_backend` is `chroma` (default) or `files`. Only two things are chosen by it, in `rag/retrieve.py`: the collection and the embedding model. Everything else (query preparation, the retriever's filters, merging and ordering, the router, generation, the validators, composing, the API) is the same code.
+
+| | `chroma` (built path) | `files` (serving path) |
+|---|---|---|
+| Embedding model | `SentenceTransformer`, torch | `OnnxEmbedder`: the official ONNX export of the model (revision, size and SHA-256 pinned in `serving/assets.json`), `tokenizers` for the 256-token cut, onnxruntime, mean pooling over the attention mask, unit length |
+| Collection | Chroma `PersistentClient`, HNSW | `ArrayCollection`: 105 unit vectors in memory, exact cosine search, the same `query` and `count` calls and `where` filters (`$and`, `$or`, `$in`, equality; anything else raises) |
+| Built by | `make embed` | `make export` (from the Chroma index, exact and deterministic; `--check` proves the committed files are current) |
+
+**Equivalence is measured, not assumed.** The ONNX vectors differ from the torch ones by about 1e-7. `tests/test_vectorstore.py` puts `ArrayCollection` beside a real Chroma collection (nine filters, four result sizes, random queries); `tests/test_serving_parity.py` runs both paths over the 199 questions of the golden sets and the demo and requires the same chunks in the same order with the same scores (to 1e-4), and the same replies word for word. The golden evaluation and the retrieval check give identical results on both.
+
+**The files on disk** (`serving/index`): `vectors.npy` (float32, one row per chunk, in id order), `chunks.json` (ids, texts and metadata in the same order) and `index.json` (the collection's metadata, and the SHA-256 of the other two, checked on every load). Nothing is pickled. A missing index is `IndexMissing` (the app starts unhealthy, with the maintenance notice); a damaged one, or one for another model, refuses to start.
+
+**The project.** `public/` holds the page and Vercel's CDN serves it (the function ships it too, but is never asked for it). `vercel.json` makes the project "Other", rewrites `/api/*` to `api/index.py` (60 s at most), runs `python3 scripts/fetch_serving_assets.py` as the build command (stdlib only; it downloads the model and checks the hash, or stops the build), lists what the function bundle includes and excludes, and sets the five security headers for everything but `/api/*` (the app sets them itself there; a test keeps the two lists equal). `api/index.py` is `app = build_serving_app()`: the environment's settings, except `VECTOR_BACKEND=files` and `CLIENT_IP_HEADER=x-vercel-forwarded-for` unless the environment says otherwise.
+
+**The visitor's address.** The rate limit counts a request against the connection's address. Behind Vercel that is Vercel's, so `CLIENT_IP_HEADER` names a header that Vercel's own proxy writes (`x-vercel-forwarded-for`); the first address in it, if it is an address, is the visitor. A header that is not configured is never believed, and a value that is not an address is ignored, so neither can be used to get a fresh allowance. The limiter is in memory, per function instance: a firewall rule on `/api/chat` is the limit that holds for all instances.
+
+**Tested here, and not.** `scripts/check_slim_runtime.py` (in `make gate-8`) builds a clean Python 3.12 environment from `requirements.txt` alone and runs `api/index.py` under uvicorn in it. `tests/test_slim_imports.py` runs the whole app, over HTTP, in an interpreter where importing any build library raises. The whole suite passes on Python 3.11 and 3.12. What only a deployment shows: that Vercel runs the build command and carries the fetched model into the function, that it routes and sets headers as documented, its cold start, and Groq from there. Each of these fails with a message in the function log (README, "Deploying on Vercel").
+
+---
+
 ## 6. Guardrail map (PRD constraint -> enforcement)
 
 | PRD constraint | Enforced by |
@@ -358,9 +389,11 @@ The router is rule-based so it is fast and deterministic. An optional LLM classi
 | `LLM_ROUTER` | false | Optional LLM intent classifier |
 | `EMBED_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | |
 | `CHROMA_PATH` / `COLLECTION` | `data/chroma` / `hdfc_mf_faq` | |
+| `VECTOR_BACKEND` / `SERVING_DIR` | `chroma` / `serving` | `files` reads `serving/index` and embeds with the ONNX model in `serving/model` (5.7) |
 | `TOP_K` / `MIN_SIM` | 4 / 0.36 | Frozen in Phase 7 (docs/PROGRESS.md, "Tuning loop") |
 | `MAX_QUERY_CHARS` | 300 | |
 | `RATE_LIMIT_PER_MIN` | 20 | |
+| `CLIENT_IP_HEADER` | none | The header that holds the visitor's address when the host's own proxy writes it (`x-vercel-forwarded-for`, set by the Vercel entry); never believed unless set |
 | `DEBUG` / `LOG_QUERIES` | false / false | `DEBUG` adds a `debug` object to each reply. `LOG_QUERIES` is reserved and read by nothing: questions are never logged (decided in Phase 5; the logger refuses fields named like user text) |
 
 Link targets for refusals (advice, performance, out-of-scope, PII) live in `config/links.yaml` and default to corpus pages, so the educational link can change without code changes.
@@ -383,6 +416,8 @@ Link targets for refusals (advice, performance, out-of-scope, PII) live in `conf
 | Groww blocks fetch or markup changes | Loader gate fails with a per-field report; the previous index keeps serving |
 | Chroma empty or missing | The app starts; `/api/health` is unhealthy (503), `/api/chat` answers 503, the UI shows a maintenance message. The index is read once, so restart after rebuilding |
 | Chroma damaged | Fail fast at startup: "cannot open the index ... run `make embed`" |
+| Serving index missing | The app starts unhealthy (503, maintenance notice): "no serving index ... run `make export`" |
+| Serving index damaged, serving model missing or not the pinned one | Fail fast at startup with the file and what to run (`make export`, `make serving-assets`); the build stops if the model's hash is wrong |
 | Embedding model mismatch or not loadable | Fail fast at startup with a clear message |
 | Groq 429 | One retry after 1 s, then deterministic fallback; `llm_used=false` |
 | Groq timeout, connection error or HTTP error | Deterministic fallback at once (no retry); `/api/health` reports `llm: unavailable` until a call works |
@@ -414,7 +449,8 @@ Link targets for refusals (advice, performance, out-of-scope, PII) live in `conf
 - Single process (`uvicorn app.main:app`); the embedding model and Chroma client are loaded once at startup as singletons.
 - Footprint: CPU-only torch plus MiniLM (~90 MB) is well under 1 GB RAM. Warm the model at startup so the first request is not slow.
 - Optional Docker image: pre-download the embedding model at build time and mount `data/` as a volume.
-- **Hosts needed:** `groww.in` (P1 only), `huggingface.co` (one-time model download, or use a pre-cached model), `api.groq.com` (runtime), PyPI.
+- **Hosts needed:** `groww.in` (P1 only), `huggingface.co` (one-time model download, or use a pre-cached model; on Vercel, at build time), `api.groq.com` (runtime), PyPI.
+- **Vercel** (Phase 8): a static page and one function on the serving path, section 5.7. Measured footprint: 259 MB bundle, about 215 MB memory, start in 1 to 3 s, against 6 GB, 910 MB and 10 to 90 s on the built path.
 
 ---
 
@@ -435,6 +471,8 @@ Link targets for refusals (advice, performance, out-of-scope, PII) live in `conf
 | Index rebuilt, not updated | Cannot go stale or half-updated | Seconds of rebuild time |
 | Vanilla JS front end | One process, no build tooling | Less polish than a React app |
 | Stateless, single-turn | Simplest privacy story | "And its exit load?" follow-ups unsupported (PRD open question 5) |
+| A second, smaller serving path (ONNX and files) instead of torch and Chroma on Vercel | A Python function holds 500 MB; the built path is over 1 GB even without CUDA | Two paths to keep equal: the parity tests, the export check and the gate do that |
+| The model is fetched at build time, pinned by hash, not committed | 90 MB of binary stays out of git history; the build gets exactly the tested bytes or stops | The build needs huggingface.co |
 
 ---
 

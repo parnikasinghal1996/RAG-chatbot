@@ -36,7 +36,6 @@ from common.models import Chunk, ChunkMeta, ProcessedDoc
 from common.text import split_sentences
 from config.aliases import Aliases, load_aliases
 from config.settings import get_settings
-from ingest.load import read_doc, required_facts, validate_doc
 from ingest.tokenizer import MAX_TOKENS, count_tokens, count_wordpieces
 
 TARGET_MAX = 200  # section chunks stay at or under this many tokens, prefix included
@@ -347,6 +346,8 @@ class ChunkRun:
 
 def load_docs(input_dir: Path) -> tuple[list[ProcessedDoc], list[str]]:
     """Read every ``*.json`` in ``input_dir``. Returns (documents, problems)."""
+    from ingest.load import read_doc  # not at the top: the loader pulls in the scraping libraries
+
     docs: list[ProcessedDoc] = []
     problems: list[str] = []
     for path in sorted(input_dir.glob("*.json")):
@@ -359,6 +360,8 @@ def load_docs(input_dir: Path) -> tuple[list[ProcessedDoc], list[str]]:
 
 def build(input_dir: Path | None = None, aliases: Aliases | None = None) -> ChunkRun:
     """Chunk every processed document in memory. Never writes; collects problems."""
+    from ingest.load import required_facts, validate_doc
+
     input_dir = input_dir or get_settings().processed_dir
     aliases = aliases or load_aliases()
     docs, problems = load_docs(input_dir)
