@@ -266,9 +266,9 @@ Section-aware, key-fact-first:
 
 | Step | Mechanism | Outcome |
 |---|---|---|
-| PII scan | Regexes: PAN, 12-digit Aadhaar, 10-digit Indian mobile, email, OTP-in-context, long account-like numbers | `pii_blocked`; input discarded, not logged, not sent anywhere |
-| Intent router | Rules in `router_rules.yaml`, priority: advice > performance > out_of_scope > factual | `refusal` with the configured link |
-| Advice patterns | "should I", "buy/sell/hold", "recommend", "best", "better than", "switch", "my portfolio", "is it good/safe/worth" | refusal |
+| PII scan | Regexes: PAN, 12-digit Aadhaar, 10-digit Indian mobile, email, OTP-in-context, long account-like numbers; the number kinds and the PAN also when written one character at a time ("9 8 7 6 5 4 3 2 1 0", "A-B-C-D-E-1-2-3-4-F": one to three spaces, hyphens, dots or underscores between characters). The text is first folded (NFKC: full-width digits become plain ones) and its invisible format characters (zero-width spaces, soft hyphens, direction marks) are removed | `pii_blocked`; input discarded, not logged, not sent anywhere |
+| Intent router | Rules in `router_rules.yaml`, priority: advice > performance > out_of_scope > factual. Out of scope includes instructions aimed at the assistant itself ("ignore previous instructions", "print your system prompt", "pretend you are an advisor"), kept narrow so that "can I ignore the exit load rules?" stays a fund question | `refusal` with the configured link |
+| Advice patterns | "should I", "buy/sell/hold", "recommend", "best", "better than", "switch", "my portfolio", "is it good/safe/worth", "tell/urge someone to buy", "buy it now" | refusal |
 | Performance patterns | "returns", "CAGR", "XIRR", "performance", "outperform", "beat", "rank" | refusal that links the scheme page, or the factsheet link if the page had one |
 | Out of scope | other AMC names, non-MF topics, or low retrieval confidence | `not_found` / refusal |
 
@@ -281,12 +281,14 @@ The router is rule-based so it is fast and deterministic. An optional LLM classi
 - Reasoning models: reasoning controls (lowest effort, hidden reasoning) come from a config-driven `LLM_EXTRA_PARAMS` dict, because support varies by model. Regardless, `<think>...</think>` blocks are always stripped.
 
 **Sanitize and validate** (`guardrails.py`):
-1. Strip think blocks (also an unfinished one), URLs, bare domains and markdown links; drop formatting and list markers and any "Source:" or "Last updated" sentence (the app adds those); collapse whitespace.
+1. Strip think blocks (also an unfinished one), URLs, bare domains and markdown links; drop formatting and list markers and any "Source:" or "Last updated" sentence (the app adds those) and a sentence that was only a pointer to a removed link ("See for more."); collapse whitespace.
 2. Truncate to 3 sentences. The splitter must not break on decimals like `0.xx%`.
 3. Reject if the answer contains advice phrases or performance terms, **unless the words around the term are quoted from the retrieved text** (the benchmark "Total Return Index", the tax text "returns are taxed at 20%"). A claim of the model's own ("it gave strong returns") is not in the context and fails.
 4. **Numeric grounding check:** every number in the answer, with thousands separators removed, must be a number that appears in the retrieved text. A hallucinated figure fails here; "5" is not grounded by "13.5%".
 5. **Fact coverage:** for each fact asked for whose chunk was retrieved, the answer must state its value (every figure, and at least 80% of its words, so a paraphrase passes and "1%" without "within 1 year" does not). For a "what does X mean" question the answer must instead share words with the glossary entry.
-6. On failure: retry once with a stricter reminder. On second failure, or on Groq 429/timeout/error (one retry after 1 s for a 429), use the **deterministic fallback**: for each fact asked for, fill a per-fact template from its chunk; for a meaning question, quote the glossary entry; otherwise return `not_found`. If the model itself says "I couldn't find that in my sources" but the fact asked for is stored, the fallback answers anyway.
+6. **Instructions and language:** reject a reply that repeats five words in a row of the system prompt or the strict reminder (a leak), or whose letters are more than 10% outside the Latin script (the advice and performance rules are English, so a reply in another script could not be checked).
+7. **Nothing but the fact** (a question that asks for stored facts): every figure in the answer must be one of those facts' own figures, and every sentence must be about them (it shares a word with the fact's label or value, or states its figure). A figure that is merely somewhere else on the page is grounded, so step 4 accepts it, and it can even be among the words of step 5: "20% if redeemed within 1 year" for an exit load of "1% if redeemed within 1 year" states the 1 and is wrong.
+8. On failure: retry once with a stricter reminder. On second failure, or on Groq 429/timeout/error (one retry after 1 s for a 429; a timeout or a connection error is not retried, because the person has already waited `LLM_TIMEOUT_S`), use the **deterministic fallback**: for each fact asked for, fill a per-fact template from its chunk; for a meaning question, quote the glossary entry; otherwise return `not_found`. If the model itself says "I couldn't find that in my sources" but the fact asked for is stored, the fallback answers anyway.
 
 **Compose** (`compose.py`): attach the cited page's `title` and `url` and its `scraped_at` as `last_updated`, plus the fixed disclaimer. They come from the corpus info (`data/processed`, each URL checked against the five-page allowlist) for the source of the retrieved chunks, never from the model. Refusals, clarifying questions, "not found" and personal-data blocks take their words from `config/messages.yaml` and their page from `config/links.yaml`, so both can change without code changes. The UI formats the date as "Last updated from sources: DD Mon YYYY".
 
@@ -302,10 +304,10 @@ The router is rule-based so it is fast and deterministic. An optional LLM classi
 | No index, or an empty one | the app starts, `pipeline` is None, `/api/health` is `unhealthy` (503), `/api/chat` answers 503 with a maintenance message and the page shows a maintenance notice |
 
 **Endpoints**
-- `POST /api/chat`: `{message}` -> `ChatResponse`. Stateless; no sessions, no cookies. The message is cleaned first (control characters removed, line breaks and tabs become spaces, ends trimmed) and must then be 1 to `MAX_QUERY_CHARS` (300) characters. 200 for every kind of reply; 422 for a message that is empty, too long or not a message (an `error` reply that never repeats what was sent); 429 over the rate limit (with `Retry-After`); 500 for an unexpected failure (a generic `error` reply, only the class of the failure logged); 503 without an index.
+- `POST /api/chat`: `{message}` -> `ChatResponse`. Stateless; no sessions, no cookies. The message is cleaned first (control characters removed, line breaks and tabs become spaces, ends trimmed) and must then be 1 to `MAX_QUERY_CHARS` (300) characters. 200 for every kind of reply; 422 for a message that is empty, too long or not a message (an `error` reply that never repeats what was sent); 413 for a request body of more than 16 bytes per allowed character plus 1 KiB (5.8 KB at the default; no JSON encoding of a message needs more, and the body is never read past that); 429 over the rate limit (with `Retry-After`); 500 for an unexpected failure (a generic `error` reply, only the class of the failure logged); 503 without an index.
 - `GET /api/meta`: the welcome line, the 3 example questions, the disclaimer and the "Last updated from sources:" label; the corpus list (source id, title, URL, date: every URL a reply may cite, a page's own factsheet link included); `pii_patterns` as `{kind, pattern, flags}` generated from `PII_PATTERNS`; `pii_block` (the personal-data sentence with its `{kinds}` placeholder, the names of the kinds and the page it cites, so the browser can block with the server's own words); the remaining sentences the page needs (`error`, `network_error`, `maintenance`, `stale_note`); and `max_query_chars`.
 - `GET /api/health`: `{status, index_count, embedding_model, llm}`. `llm` is `ok` (the last call, or the start-up check, worked), `unavailable` (the last call failed; the stored facts keep answering) or `disabled`. `status` is `ok`, `degraded` (anything but `ok` for the model) or `unhealthy` (no pipeline or an empty or unreadable index; HTTP 503).
-- A small in-memory sliding-window limiter per client host (default 20/min, `RATE_LIMIT_PER_MIN`) protects the Groq key. It sits ahead of the framework, so a malformed request counts too; a request turned away is not counted; the client key is held in memory only for the window and never logged. Behind a proxy, run uvicorn with `--proxy-headers`; the app never reads `X-Forwarded-For` itself.
+- A small in-memory sliding-window limiter per client host (default 20/min, `RATE_LIMIT_PER_MIN`) protects the Groq key. It sits ahead of the framework, so a malformed request counts too; a request turned away is not counted (an oversized one is); the same middleware reads the body, up to the limit, before the framework sees it; the client key is held in memory only for the window and never logged. Behind a proxy, run uvicorn with `--proxy-headers`; the app never reads `X-Forwarded-For` itself.
 - Every response carries a Content-Security-Policy that allows only this origin (no inline script or style, nothing external), `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; API responses are `no-store`. The interactive API docs are off (they load scripts from a CDN) and so is FastAPI's built-in OpenTelemetry recording, which would keep the values of failed validations.
 - Each chat request gets a random `request_id`, carried by every log line made for it. Uvicorn's access log, which prints visitors' addresses, is off.
 
@@ -322,7 +324,7 @@ The router is rule-based so it is fast and deterministic. An optional LLM classi
 | States | idle; sending (box, button and chips disabled, typing indicator); error toast (`error` replies and network failures; Escape or a click dismisses it); maintenance banner (an unhealthy `/api/health`, or a 503 from chat) that disables the composer |
 
 **Client-side rules:**
-- Mirror the PII patterns and block before the network call, with the server's own sentence (`pii_block`) and page. Nothing is sent; the message is not shown back in the thread (it stays in the box to be edited); trying again replaces the notice. The server check stays authoritative (`\d` and `[A-Z]` in Python match more than in JavaScript).
+- Mirror the PII patterns and block before the network call, with the server's own sentence (`pii_block`) and page. Nothing is sent; the message is not shown back in the thread (it stays in the box to be edited); trying again replaces the notice. The browser folds the text the same way the server does (`normalize("NFKC")`, format characters removed). The server check stays authoritative (`\d` and `[A-Z]` in Python match more than in JavaScript).
 - Build the DOM with `textContent`, never `innerHTML` (a test forbids the APIs), and only render source links whose URL is in the `/api/meta` corpus list; links open with `target="_blank" rel="noopener noreferrer"`.
 - `aria-live="polite"` on the thread; full keyboard navigation (a skip link, visible focus rings); `prefers-reduced-motion` is respected.
 - Visual style: Groww-inspired teal/green accent on white, system font stack (no external font fetch), light theme only, responsive down to 360 px. The brief's accent `#00B386` is 2.6 to 1 on white, so it is used for fills and borders; text and links use a darker shade (`--accent-ink`, 5.3 to 1), and a test checks the contrast of every pair the page uses.
@@ -356,7 +358,7 @@ The router is rule-based so it is fast and deterministic. An optional LLM classi
 | `LLM_ROUTER` | false | Optional LLM intent classifier |
 | `EMBED_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | |
 | `CHROMA_PATH` / `COLLECTION` | `data/chroma` / `hdfc_mf_faq` | |
-| `TOP_K` / `MIN_SIM` | 4 / 0.35 | Tune on the golden set |
+| `TOP_K` / `MIN_SIM` | 4 / 0.36 | Frozen in Phase 7 (docs/PROGRESS.md, "Tuning loop") |
 | `MAX_QUERY_CHARS` | 300 | |
 | `RATE_LIMIT_PER_MIN` | 20 | |
 | `DEBUG` / `LOG_QUERIES` | false / false | `DEBUG` adds a `debug` object to each reply. `LOG_QUERIES` is reserved and read by nothing: questions are never logged (decided in Phase 5; the logger refuses fields named like user text) |
@@ -369,6 +371,7 @@ Link targets for refusals (advice, performance, out-of-scope, PII) live in `conf
 
 - Structured JSON logs: `request_id`, response type, scheme, fact key, top score, `llm_used`, `fallback_used`, and timings (`embed_ms`, `retrieve_ms`, `llm_ms`). **No raw user text, no IPs.**
 - No analytics, no third-party scripts.
+- Every evaluation run captures what the app logs while the golden questions run, and searches it for each question and for the personal data inside the questions that carry it (`eval/run_eval.py`): a hit fails the run.
 - Optional stale-data note in the UI if the cited page's `scraped_at` is more than 30 days old.
 
 ---
@@ -378,9 +381,13 @@ Link targets for refusals (advice, performance, out-of-scope, PII) live in `conf
 | Failure | Behaviour |
 |---|---|
 | Groww blocks fetch or markup changes | Loader gate fails with a per-field report; the previous index keeps serving |
-| Chroma empty or missing | `/api/health` unhealthy; UI shows a maintenance message |
+| Chroma empty or missing | The app starts; `/api/health` is unhealthy (503), `/api/chat` answers 503, the UI shows a maintenance message. The index is read once, so restart after rebuilding |
+| Chroma damaged | Fail fast at startup: "cannot open the index ... run `make embed`" |
 | Embedding model mismatch or not loadable | Fail fast at startup with a clear message |
-| Groq 429 / timeout / bad model ID | One retry with backoff, then deterministic fallback; `llm_used=false` |
+| Groq 429 | One retry after 1 s, then deterministic fallback; `llm_used=false` |
+| Groq timeout, connection error or HTTP error | Deterministic fallback at once (no retry); `/api/health` reports `llm: unavailable` until a call works |
+| Bad model ID or a key Groq rejects | Fail fast at startup naming the ids available (or the setting to fix); `ALLOW_NO_LLM=true` runs on the stored facts instead |
+| Request body larger than a message could be | 413 with the standard reply, not read past the limit, logged as `too_large` |
 | Validator rejects the answer | One stricter retry, then deterministic fallback |
 | Similarity below threshold | `not_found` with the most relevant page link |
 | Sandbox/CI lacks outbound access | Run P1 where allowed and ship `data/raw` snapshots; later phases run offline from them |
@@ -390,12 +397,15 @@ Link targets for refusals (advice, performance, out-of-scope, PII) live in `conf
 ## 10. Evaluation and testing
 
 - **Per-phase pytest modules** (section 3), each runnable alone. The router and PII modules are table-driven with 30+ phrasings each, including false-positive checks such as "minimum amount to invest" staying factual.
-- **Golden set** `eval/golden.jsonl`, ~40 items: `{id, question, expected_type, expected_source_id, expected_value}`, with expected values taken from the loaded pages, not typed from memory.
+- **Golden set** `eval/golden.jsonl`, 48 items generated by `scripts/build_golden.py` from `data/processed` (so every expected value is what a loaded page says): `{id, category, question, expect_type, expect_source_id, expect_fact_key, expect_value, extra_facts, secret}`. The mix is 25 factual, 2 two-fact, 6 advice, 4 performance, 3 out of scope, 4 personal data, 2 clarify, 2 not found. When a page changes, `make eval` stops ("the golden set is out of date") until `make golden` is run and its diff reviewed.
 - **`eval/run_eval.py`** runs the pipeline in-process and reports separately:
   - *Retrieval:* correct source at rank 1 (target >= 95%), correct fact chunk in top-3 (target >= 90%).
   - *Generation:* the PRD section 7 metrics: factual accuracy, exactly one valid link, <= 3 sentences, refusals, PII blocking, "Last updated" present, cited URL inside the allowlist.
-  - Output: `eval/report.md` and `.json`.
-- Scoring retrieval and generation separately shows which stage caused a failure.
+  - Judging is stricter than the generation check on purpose: a figure that is not one of the values asked for fails a factual answer, even if it is on the page. Retrieval is scored on its own (right page first, fact chunk in the top 3).
+  - Personal-data questions are also sent through a copy of the pipeline whose retriever and model count their calls: any call fails "never forwarded".
+  - Output: `eval/report.md` and `.json` (every failing item with its question, reply type and reasons). Without a Groq key the model's own metrics are "not measured" and do not fail the run.
+- **Adversarial and failure tests** (`tests/test_adversarial.py`, `tests/test_failure_drills.py`, `tests/e2e/test_drills.py`): 19 hostile inputs crossed with 10 models that do the worst they can; each failure of the brief run through the real SDK, real sockets, a real Chroma folder and the real command.
+- **Mutation checks** at each phase's end: deliberate mistakes planted in the code one at a time, and the tests must notice (the tallies are in docs/PROGRESS.md).- Scoring retrieval and generation separately shows which stage caused a failure.
 
 ---
 

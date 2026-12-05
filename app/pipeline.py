@@ -102,7 +102,7 @@ class Pipeline:
 
     def _run(self, message: str, record: dict[str, Any]) -> ChatResponse:
         composer = self.composer
-        if not message.strip():
+        if not any(char.isalnum() for char in message):  # nothing but spaces, marks or controls
             record["intent"] = "empty"
             return composer.clarify("empty")
 

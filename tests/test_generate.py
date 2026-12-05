@@ -82,12 +82,14 @@ def test_the_reply_is_cleaned_before_it_is_checked_and_shown():
     raw = f"<think>they want the fee</think>**{GOOD}** {link}"
     result, _ = run(FakeLLM(raw), expense_retrieval())
     assert result.found and result.llm_used
-    assert result.text == f"{GOOD} See the page."
+    assert result.text == GOOD  # "See the page." was only a pointer to the link taken out
     assert "http" not in result.text and "think" not in result.text.lower()
 
 
 def test_a_three_sentence_limit_holds_even_if_the_model_runs_on():
-    verbose = f"{GOOD} It is fixed. It is stated. It is current. It is final."
+    verbose = (
+        f"{GOOD} The ratio is fixed. The ratio is stated. The ratio is current. The ratio is final."
+    )
     result, _ = run(FakeLLM(verbose), expense_retrieval())
     assert result.llm_used and len(split_sentences(result.text)) == 3
 

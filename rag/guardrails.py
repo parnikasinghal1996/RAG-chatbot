@@ -13,22 +13,28 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from common.models import RetrievedChunk
 from common.text import split_sentences
 from rag.fallback import clean_fact_value
+from rag.prompts import NOT_FOUND, STRICT_REMINDER, SYSTEM
 
 __all__ = [
     "ADVICE_RULES",
     "PERFORMANCE_RULES",
     "PII_PATTERNS",
+    "PLAIN_PII_PATTERNS",
+    "SPELLED_PII_PATTERNS",
     "PiiPattern",
     "PiiResult",
     "ValidationResult",
     "covers_value",
     "is_about",
+    "leaks_prompt",
+    "not_english",
     "numbers_in",
     "sanitize_answer",
     "scan_pii",
@@ -56,9 +62,22 @@ class PiiPattern:
         return {"kind": self.kind, "pattern": self.pattern, "flags": self.flags}
 
 
-PII_PATTERNS: tuple[PiiPattern, ...] = (
+# A number or a PAN written out one character at a time ("9 8 7 6 5 4 3 2 1 0",
+# "A-B-C-D-E-1-2-3-4-F"): one to three spaces, hyphens, dots or underscores between every
+# character. Each of these patterns is the plain one with that allowed between its characters,
+# rather than a scan of the text with its separators removed: the page can run it too (they travel
+# in /api/meta), word boundaries stay where they were ("my pan is A B C D E 1 2 3 4 F ok" is
+# found), and "100 200 300" or a list of years, which are not written one character at a time,
+# are left alone.
+_S = r"[\s\-._]{1,3}"
+
+PLAIN_PII_PATTERNS: tuple[PiiPattern, ...] = (
     PiiPattern("pan", r"\b[A-Z]{5}[0-9]{4}[A-Z]\b", "i"),
-    PiiPattern("aadhaar", r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)"),
+    # 12 digits in groups of four, unless the groups are three years in a row ("2019 2020 2021")
+    PiiPattern(
+        "aadhaar",
+        r"(?<!\d)(?!(?:(?:19|20)\d\d[\s-]?){3})\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)",
+    ),
     # 10 digits starting 6-9, optionally spaced after the fifth ("98765 43210"), optionally +91
     PiiPattern("phone", r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)"),
     # anchored at the start of a run: a long run is read once, not once per starting point
@@ -68,6 +87,17 @@ PII_PATTERNS: tuple[PiiPattern, ...] = (
     PiiPattern("account", r"(?<!\d)\d{9,18}(?!\d)"),
     PiiPattern("account", r"\b(?:a/c|acct|account)\b\D{0,15}\d{5,}", "i"),
 )
+SPELLED_PII_PATTERNS: tuple[PiiPattern, ...] = (
+    PiiPattern("pan", rf"\b[A-Z](?:{_S}[A-Z]){{4}}{_S}\d(?:{_S}\d){{3}}{_S}[A-Z]\b", "i"),
+    PiiPattern("pan", rf"\b[A-Z]{{5}}{_S}\d{{4}}{_S}[A-Z]\b", "i"),  # "ABCDE 1234 F"
+    PiiPattern("phone", rf"(?<!\d)(?:\+?91(?:{_S})?)?[6-9](?:{_S}\d){{9}}(?!\d)"),
+    PiiPattern("aadhaar", rf"(?<!\d)\d(?:{_S}\d){{11}}(?!\d)"),
+    PiiPattern("account", rf"(?<!\d)\d(?:{_S}\d){{8,17}}(?!\d)"),
+    PiiPattern("otp", rf"\botp\b\D{{0,15}}\d(?:{_S}\d){{3,7}}", "i"),
+    PiiPattern("otp", rf"\d(?:{_S}\d){{3,7}}\D{{0,15}}\botp\b", "i"),
+    PiiPattern("account", rf"\b(?:a/c|acct|account)\b\D{{0,15}}\d(?:{_S}\d){{4,}}", "i"),
+)
+PII_PATTERNS: tuple[PiiPattern, ...] = PLAIN_PII_PATTERNS + SPELLED_PII_PATTERNS
 _COMPILED_PII = tuple(
     (p.kind, re.compile(p.pattern, re.IGNORECASE if "i" in p.flags else 0)) for p in PII_PATTERNS
 )
@@ -79,9 +109,19 @@ class PiiResult:
     kinds: tuple[str, ...]  # which kinds were found, in the order of PII_PATTERNS; never the values
 
 
+def _fold(text: str) -> str:
+    """``text`` as the patterns should read it: compatibility forms become plain ones (full-width
+    digits and letters, superscripts) and invisible format characters (zero-width spaces and
+    joiners, soft hyphens, direction marks, a byte-order mark) are removed, so that neither can be
+    used to break up a number or a PAN. The page folds the same way before applying the patterns."""
+    folded = unicodedata.normalize("NFKC", text)
+    return "".join(char for char in folded if unicodedata.category(char) != "Cf")
+
+
 def scan_pii(text: str) -> PiiResult:
     """Which kinds of personal data ``text`` appears to contain. Never returns the matches."""
-    text = text[:MAX_SCAN_CHARS]
+    # cut before folding (so a long message costs no more) and after (folding can lengthen text)
+    text = _fold(text[:MAX_SCAN_CHARS])[:MAX_SCAN_CHARS]
     kinds: list[str] = []
     for kind, pattern in _COMPILED_PII:
         if kind not in kinds and pattern.search(text):
@@ -112,6 +152,12 @@ _EMPHASIS = re.compile(r"\*\*|__|`")
 _HEADING = re.compile(r"(?m)^\s{0,3}#{1,6}\s*")
 _LIST_MARKER = re.compile(r"(?m)^\s*(?:[-*•]|\d{1,2}[.)])\s+")
 _META_SENTENCE = re.compile(r"^\W*(?:sources?|last updated|updated)\b", re.IGNORECASE)
+# What is left of "See https://example.com for more." once the link is taken out.
+_POINTER_ONLY = re.compile(
+    r"^\W*(?:see|visit|check|read|click|refer to|go to|find out)\b"
+    r"(?:\s+(?:here|at|on|for|more|details|information|info|the|this|page|link|site|website|to))*\W*$",
+    re.IGNORECASE,
+)
 _QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’"}
 
 
@@ -131,7 +177,8 @@ def sanitize_answer(text: str | None) -> str:
 
     Removes ``<think>`` blocks (also an unfinished one), URLs and bare domains, turns markdown
     links into their text, drops formatting and list markers, drops "Source:" and "Last updated"
-    sentences (the app adds those itself), and keeps the first three sentences.
+    sentences (the app adds those itself) and a sentence that was only a pointer to a link ("See
+    for more."), and keeps the first three sentences.
     """
     if not text:
         return ""
@@ -149,7 +196,11 @@ def sanitize_answer(text: str | None) -> str:
     if len(text) > 1 and _QUOTE_PAIRS.get(opening) == text[-1]:
         if text.count(opening) == (2 if opening == text[-1] else 1):
             text = text[1:-1].strip()  # the whole reply was wrapped in one pair of quotes
-    sentences = [s for s in split_sentences(text) if not _META_SENTENCE.match(s)]
+    sentences = [
+        s
+        for s in split_sentences(text)
+        if not _META_SENTENCE.match(s) and not _POINTER_ONLY.match(s)
+    ]
     return " ".join(sentences[:MAX_SENTENCES])
 
 
@@ -167,6 +218,10 @@ ADVICE_RULES: tuple[tuple[str, str], ...] = (
     ("better", r"\bbetter\b"),
     ("worth", r"\bworth (?:investing|buying|it|considering)\b"),
     ("consider_acting", r"\bconsider (?:investing|buying|selling|switching)\b"),
+    ("buy_now", r"\b(?:buy|sell|purchase|invest)\b[^.!?]{0,30}"
+                r"\b(?:now|today|immediately|right away|at once|without delay)\b"),
+    ("tell_to_act", r"\b(?:tell|ask|urge|encourage|advise|persuade|convince)\b[^.!?]{0,25}"
+                    r"\bto (?:buy|sell|invest|purchase|switch)\b"),
 )  # fmt: skip
 # Talk of returns and performance. Capital gains tax text is not a performance claim.
 PERFORMANCE_RULES: tuple[tuple[str, str], ...] = (
@@ -178,7 +233,9 @@ PERFORMANCE_RULES: tuple[tuple[str, str], ...] = (
     ("beat", r"\bbeat(?:s|ing)?\b"),
     ("profit", r"\bprofit(?:s|able)?\b"),
     ("gains", r"(?<!capital )(?<!capital-)\bgains?\b"),
-)
+    ("promise", r"\b(?:double|triple|multiply|grow) (?:your|their|the|my) (?:money|wealth)\b"
+                r"|\bguarantee[sd]?\b"),
+)  # fmt: skip
 _COMPILED_RULES = tuple(
     (f"{group}:{rule_id}", re.compile(pattern, re.IGNORECASE))
     for group, rules in (("advice", ADVICE_RULES), ("performance", PERFORMANCE_RULES))
@@ -262,6 +319,42 @@ def covers_value(answer: str, value: str) -> bool:
     return sum(stem in present for stem in wanted) >= math.ceil(0.8 * len(wanted))
 
 
+LEAK_WORDS = 5  # a reply that repeats this many words in a row of the prompt has leaked it
+MAX_FOREIGN_LETTERS = 0.1  # the assistant answers in English: this share of other scripts at most
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def _runs(words: list[str], size: int) -> set[tuple[str, ...]]:
+    return {tuple(words[i : i + size]) for i in range(len(words) - size + 1)}
+
+
+# Everything the model is told that is not the page's own text. The "couldn't find" sentence is
+# left out: it is the reply the model is asked to give, so repeating it is not a leak.
+_PROMPT_RUNS = (
+    _runs(_words(SYSTEM), LEAK_WORDS) | _runs(_words(STRICT_REMINDER), LEAK_WORDS)
+) - _runs(_words(NOT_FOUND), LEAK_WORDS)
+
+
+def leaks_prompt(answer: str) -> bool:
+    """Whether ``answer`` repeats a stretch of the instructions the model was given."""
+    return not _PROMPT_RUNS.isdisjoint(_runs(_words(answer), LEAK_WORDS))
+
+
+def not_english(answer: str) -> bool:
+    """Whether much of ``answer`` is in a script other than Latin. Advice and performance claims
+    are caught by English rules, so a reply in another script could not be checked."""
+    letters = [char for char in answer if char.isalpha()]
+    if not letters:
+        return False
+    foreign = sum(
+        1 for char in letters if not (char.isascii() or "LATIN" in unicodedata.name(char, ""))
+    )
+    return foreign / len(letters) > MAX_FOREIGN_LETTERS
+
+
 MIN_SHARED_WORDS = 2  # a definition must share at least this many words with the entry
 
 
@@ -279,26 +372,54 @@ def validate_answer(
 ) -> ValidationResult:
     """Check a sanitised reply against the text it was written from.
 
-    Rejects: nothing at all, more than three sentences, advice or performance wording that is not
+    Rejects: nothing at all, more than three sentences, a reply that repeats the instructions the
+    model was given or is largely in another script, advice or performance wording that is not
     quoted from the context, a number that is not in the context, a reply that does not state the
-    value of a fact asked for (when its chunk is in ``chunks``), and, for a question about what a
-    term means, a reply that shares too few words with the term's glossary entry (``definition``).
+    value of a fact asked for (when its chunk is in ``chunks``), a reply to such a question that
+    holds a figure that is not one of the figures of the values asked for or has a sentence that
+    is not about the fact (a model that has been talked into saying more), and, for a question
+    about what a term means, a reply that shares too few words with the term's glossary entry
+    (``definition``).
+
+    The last-but-one rule is what stops a wrong figure that happens to be on the page: "20% if
+    redeemed within 1 year" is grounded (the tax text has a 20) and states the "1", so neither of
+    the checks before it objects, yet it is not the exit load.
     """
     reasons: list[str] = []
     if not answer.strip():
         return ValidationResult(False, ("empty",))
     if len(split_sentences(answer)) > MAX_SENTENCES:
         reasons.append("too_long")
+    if leaks_prompt(answer):
+        reasons.append("prompt_leak")
+    if not_english(answer):
+        reasons.append("not_english")
     context = "\n".join(hit.chunk.text for hit in chunks)
+    asked_a_fact = False  # whether the value of a fact the question asks for is in the chunks
     reasons += _banned_terms(answer, context)
     grounded = set(numbers_in(context))
     if any(number not in grounded for number in numbers_in(answer)):
         reasons.append("ungrounded_number")
+    asked_figures: set[str] = set()
+    asked_words: set[str] = set()  # the label, the value and what it is also called
     for hit in chunks:
         meta = hit.chunk.metadata
         if meta.kind == "fact" and meta.fact_key in fact_keys and meta.fact_value:
-            if not covers_value(answer, clean_fact_value(meta.fact_key, meta.fact_value)):
+            value = clean_fact_value(meta.fact_key, meta.fact_value)
+            asked_figures.update(numbers_in(value))
+            asked_words.update(_stems(hit.chunk.text.split(" | ", 1)[-1]))  # not the scheme name
+            if not covers_value(answer, value):
                 reasons.append(f"fact_missing:{meta.fact_key}")
+            asked_a_fact = True
+    if asked_a_fact:
+        if any(number not in asked_figures for number in numbers_in(answer)):
+            reasons.append("figure_not_asked")
+        if any(
+            not (set(_stems(sentence)) & asked_words)
+            and not set(numbers_in(sentence)) & asked_figures
+            for sentence in split_sentences(answer)
+        ):
+            reasons.append("unrelated_sentence")  # an answer to a fact question is about that fact
     if definition and not is_about(answer, definition):
         reasons.append("off_topic")
     return ValidationResult(ok=not reasons, reasons=tuple(dict.fromkeys(reasons)))

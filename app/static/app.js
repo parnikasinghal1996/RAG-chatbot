@@ -64,11 +64,21 @@ export function compilePatterns(patterns) {
   return compiled;
 }
 
+/**
+ * The text as the patterns should read it: full-width digits and letters become plain ones, and
+ * invisible format characters (zero-width spaces, soft hyphens, direction marks) are dropped, so
+ * neither can break up a number. The server folds the same way. What is sent is never changed.
+ */
+export function fold(text) {
+  return text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+}
+
 /** Which kinds of personal data the text seems to hold, in the server's order. Never the values. */
 export function findPii(text, compiled) {
+  const folded = fold(text);
   const kinds = [];
   for (const { kind, regex } of compiled) {
-    if (!kinds.includes(kind) && regex.test(text)) kinds.push(kind);
+    if (!kinds.includes(kind) && regex.test(folded)) kinds.push(kind);
   }
   return kinds;
 }

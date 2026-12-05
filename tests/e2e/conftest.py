@@ -14,26 +14,18 @@ Policy violation fails the test at the end, unless the test said it expected one
 
 from __future__ import annotations
 
-import os
-import socket
-import subprocess
-import sys
-import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from common.corpus import load_corpus_info
 from config.settings import PROJECT_ROOT
+from tests.serving import Server, run_server
 
-START_TIMEOUT_S = 150  # the first start loads the embedding model
 SCREENS = PROJECT_ROOT / "docs" / "screens"
 
 # Records every Content-Security-Policy violation the page suffers.
@@ -45,71 +37,13 @@ document.addEventListener("securitypolicyviolation", (event) => {
 """
 
 
-@dataclass
-class Server:
-    url: str
-    log_path: Path
-    process: subprocess.Popen
-
-    def log(self) -> str:
-        return self.log_path.read_text(encoding="utf-8", errors="replace")
-
-
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
-def _health(url: str) -> tuple[int, str] | None:
-    try:
-        with urllib.request.urlopen(f"{url}/api/health", timeout=2) as response:
-            return response.status, response.read().decode()
-    except urllib.error.HTTPError as error:  # 503: up, but not healthy
-        return error.code, error.read().decode()
-    except (urllib.error.URLError, OSError):
-        return None
-
-
 @pytest.fixture(scope="session")
 def server(tmp_path_factory) -> Iterator[Server]:
     log_path = tmp_path_factory.mktemp("e2e") / "server.log"
-    port = _free_port()
-    url = f"http://127.0.0.1:{port}"
-    env = {k: v for k, v in os.environ.items() if k != "GROQ_API_KEY"}
-    env["RATE_LIMIT_PER_MIN"] = "10000"  # the tests ask a lot of questions from one address
-    with log_path.open("wb") as log:
-        process = subprocess.Popen(
-            [sys.executable, "-m", "app.main", "--no-llm", "--port", str(port)],
-            cwd=PROJECT_ROOT,
-            env=env,
-            stdout=log,
-            stderr=log,
-            start_new_session=True,
-        )
-        try:
-            deadline = time.monotonic() + START_TIMEOUT_S
-            while True:
-                if process.poll() is not None:
-                    pytest.fail(f"the server stopped at start-up:\n{log_path.read_text()[-3000:]}")
-                found = _health(url)
-                if found is not None:
-                    break
-                if time.monotonic() > deadline:
-                    pytest.fail(f"the server did not start in {START_TIMEOUT_S}s")
-                time.sleep(0.5)
-            if '"degraded"' not in found[1]:
-                pytest.fail(
-                    f"the server is not healthy without a model ({found[1]}); "
-                    "the browser tests need the real index: run `make ingest`"
-                )
-            yield Server(url=url, log_path=log_path, process=process)
-        finally:
-            process.terminate()
-            try:
-                process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                process.kill()
+    with run_server(
+        log_path, hint="The browser tests need the real index: run `make ingest`."
+    ) as running:
+        yield running
 
 
 @pytest.fixture(scope="session")
@@ -159,9 +93,9 @@ class Watch:
 
 @pytest.fixture
 def open_page(browser, server, corpus_day) -> Iterator[Callable[..., tuple[Any, Watch]]]:
-    """``open_page(width=..., mobile=..., today=..., route=...)`` -> (page, watch), at the page
-    with its welcome rendered. ``route`` is called with the page before it loads, to mock
-    replies."""
+    """``open_page(width=..., mobile=..., today=..., route=..., url=...)`` -> (page, watch), at the
+    page with its welcome rendered. ``route`` is called with the page before it loads, to mock
+    replies; ``url`` opens another server's page (the default is the ``server`` fixture's)."""
     contexts: list[Any] = []
     pages: list[tuple[Any, Watch]] = []
 
@@ -174,6 +108,7 @@ def open_page(browser, server, corpus_day) -> Iterator[Callable[..., tuple[Any, 
         today: date | None = None,
         route: Callable[[Any], None] | None = None,
         ready: bool = True,
+        url: str | None = None,
         **context_options: Any,
     ) -> tuple[Any, Watch]:
         context = browser.new_context(
@@ -202,7 +137,7 @@ def open_page(browser, server, corpus_day) -> Iterator[Callable[..., tuple[Any, 
         page.clock.set_fixed_time(datetime.combine(day, clock_time(12, 0), tzinfo=UTC))
         if route is not None:
             route(page)
-        page.goto(server.url)
+        page.goto(url or server.url)
         if ready:
             page.wait_for_selector(".chip")
         pages.append((page, watch))

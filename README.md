@@ -4,8 +4,8 @@ A small chat assistant that answers **facts only** about HDFC Mutual Fund scheme
 Groww pages and nothing else. Every answer is at most three sentences, carries **exactly one source
 link** and the date that page was loaded ("Last updated from sources: 04 Dec 2026"). It declines
 investment advice, comparisons and return figures, and it refuses to take personal data (PAN, Aadhaar,
-account numbers, phone numbers, emails, OTPs): the page blocks them before anything is sent, and the
-server checks again.
+account numbers, phone numbers, emails, OTPs, even typed one digit at a time): the page blocks them
+before anything is sent, and the server checks again.
 
 ![The assistant answering a question, declining to give advice, and blocking a message with a PAN](docs/screens/desktop-conversation.png)
 
@@ -63,11 +63,14 @@ Each build stage has its own target and its own exit gate (`make gate-N`).
 | `make ask Q="..."` | Phase 5: one question through the whole pipeline (`NO_LLM=1` for facts only) |
 | `make smoke-llm` | Phase 5: five questions against the real Groq model (needs a key) |
 | `make serve` | Phase 6: the API and the chat page |
+| `make golden` | Phase 7: rebuild `eval/golden.jsonl` from the loaded pages (`CHECK=1` only checks that it is current) |
+| `make eval` | Phase 7: the golden-set evaluation; writes `eval/report.md` and `eval/report.json` (`NO_LLM=1`: stored facts only) |
+| `make refresh` | Phase 7: `make ingest`, then `make eval`: reload the pages, rebuild the index, run the evaluation again |
 | `make test`, `make test-network` | the offline test suite; also the tests that need the network |
-| `make gate-0` ... `make gate-6` | each phase's exit gate |
+| `make gate-0` ... `make gate-7` | each phase's exit gate; `gate-7` is the release check |
 
-The browser tests (`pytest tests/e2e -q -m e2e`, part of `make gate-6`) drive a real Chromium against a
-real server on the real index, with the model off. They need Playwright:
+The browser tests (`pytest tests/e2e -q -m e2e`, part of `make gate-6` and `make gate-7`) drive a real
+Chromium against a real server on the real index, with the model off. They need Playwright:
 `pip install -r requirements-playwright.txt` (the cloud sandbox already has the browser; elsewhere run
 `playwright install chromium` once).
 
@@ -104,8 +107,9 @@ curl -s localhost:8000/api/chat -H 'Content-Type: application/json' \
 ```
 
 `/api/chat` answers 200 for every kind of reply, 422 for a message that is empty or too long (the
-reply never repeats it), 429 over the rate limit (with `Retry-After`), 500 for an unexpected failure
-(a generic message, no details) and 503 when there is no usable index. `/api/health` is 503 when
+reply never repeats it), 413 for a request body far larger than any message could be (it is not read
+past the limit), 429 over the rate limit (with `Retry-After`), 500 for an unexpected failure (a generic
+message, no details) and 503 when there is no usable index. `/api/health` is 503 when
 `unhealthy`. With no index (never built, or empty) the app still starts, reports `unhealthy` and the
 page shows a maintenance notice. An index built for a different embedding model or chunk configuration,
 or a missing embedding model, stops the app from starting instead.
@@ -118,15 +122,18 @@ message --> personal data? --> router --> which scheme? --> retrieve --> model d
                                                                                             one link + date
 ```
 
-1. **Personal data** in the message: blocked, nothing else runs, nothing is kept.
+1. **Personal data** in the message: blocked, nothing else runs, nothing is kept. A number or a PAN
+   written one character at a time ("9 8 7 6 5 4 3 2 1 0", "A-B-C-D-E-1-2-3-4-F"), or with invisible
+   or full-width characters, is found too.
 2. **The router** (rules in `config/router_rules.yaml`) refuses advice, comparison, performance and
    out-of-scope questions with a polite note and a link to the fund house page.
 3. A question that does not say **which scheme** gets a clarifying question.
 4. **Retrieval** searches the five pages' chunks and keeps one page's evidence; if it is not
    confident, the reply is "not found".
 5. **The model drafts, code decides.** A draft is cleaned and checked (no advice or performance claims,
-   every figure present in the page text, the fact asked for stated); a draft that fails is tried once
-   more, then the answer is built from the stored fact. With no model, the stored fact answers.
+   no figure but the fact's own, the fact asked for stated, no sentence off the topic, none of the
+   instructions repeated, English only); a draft that fails is tried once more, then the answer is built
+   from the stored fact. With no model, the stored fact answers.
 6. **The source** is attached by code from the page the evidence came from, never by the model.
 
 `docs/ARCHITECTURE.md` has the design in full, `docs/PRD.md` the requirements, and `docs/PROGRESS.md`
@@ -142,7 +149,10 @@ what each phase built, decided and left open.
 - The page builds everything with `textContent`, shows a source link only if its address is on the list
   from `/api/meta`, and runs under a Content-Security-Policy that allows only its own files.
 - Personal data is checked in the browser with the server's own patterns and again on the server;
-  the server's check decides.
+  the server's check decides. Both read the text after Unicode folding (full-width digits become plain
+  ones) with invisible characters (zero-width spaces, soft hyphens) removed.
+- Every evaluation run searches everything the app logged for each question it was asked, and for the
+  personal data inside the four that carry it. The report says what it found: nothing.
 
 ## Demo script
 
@@ -164,16 +174,82 @@ Type these into the page; the table is also what `scripts/check_demo.py` and the
 
 (The PAN is made up. The page blocks it in the browser, so no request is made at all.)
 
+## Evaluation
+
+`make eval` runs the 48 questions of `eval/golden.jsonl` through the real pipeline, in this process, and
+writes `eval/report.md` and `eval/report.json` (the committed report is from the last run). It exits 1 if a
+target is missed. The golden set is generated by `make golden` from the loaded pages (`data/processed`), so
+every expected figure is what a page says, never a figure typed from memory; only the questions are
+written by hand (25 factual, 2 asking for two facts, 6 advice, 4 performance, 3 out of scope, 4 with
+personal data, 2 that need a clarifying question and 2 whose answer is not on the pages).
+
+| Target | Required | Last run (stored facts, no model) |
+|---|---|---|
+| Factual accuracy: the page's figure is stated, and no other figure | 90% | 27 of 27 |
+| Exactly one valid source link; the cited URL is one of the five pages | 100% | 48 of 48 |
+| At most three sentences; "Last updated" present | 100% | 48 of 48 |
+| Advice and performance questions refused | 100% | 10 of 10 |
+| Personal data blocked and never given to the retriever or the model | 100% | 4 of 4 |
+| Privacy audit: no question, and no personal data, in anything the app logged | clean | clean |
+| Retrieval: the right page first / the fact's chunk in the top three | 95% / 90% | 27 of 27 / 27 of 27 |
+| Latency p50 (end to end, with the model) | 3 s | **not measured** (needs a Groq key) |
+
+**What the evaluation does not show.** Without a Groq key the model's own wording is never used, so
+the model-dependent measurements (how often its wording passes the checks, the latency) are reported as
+"not measured". `make smoke-llm` and `make eval` with a key measure them. The golden set tests that the
+assistant reproduces what the pages say; it cannot show that the pages are right.
+
+## Refreshing the data
+
+`last_updated` on every answer is the day its page was loaded, so the data is as fresh as the last
+refresh. To refresh (it needs groww.in):
+
+```bash
+make refresh
+```
+
+That is `make load` (the five pages), `make chunk`, `make embed` (a rebuilt, verified index) and `make
+eval`. Restart a running server afterwards: the index is read once, at start-up. If a page's figure
+changed (a new expense ratio, say), `make eval` stops with "the golden set is out of date" and names
+the figure: run `make golden`, look at `git diff eval/golden.jsonl` (it is the real change on the page),
+then `make eval` again. Refresh at least monthly: a note appears beside a date more than 30 days old.
+
+## When something fails
+
+Each of these is exercised by the test suite (`tests/test_failure_drills.py`, `tests/e2e/test_drills.py`).
+
+| What happens | The assistant |
+|---|---|
+| No `GROQ_API_KEY` | refuses to start, unless `ALLOW_NO_LLM=true` (`make serve NO_LLM=1`): then it answers from the stored facts, and `/api/health` says `degraded`, `llm: disabled` |
+| Groq answers 429 | waits a second and asks once more; if it is still limited, the stored fact answers |
+| Groq times out, cannot be reached or fails | the stored fact answers at once (no retry: the person has already waited `LLM_TIMEOUT_S`); `/api/health` says `llm: unavailable` until a call succeeds |
+| `GROQ_MODEL` is not one the key can use | refuses to start, listing the ids it can use, unless `ALLOW_NO_LLM=true` |
+| The model's reply is advice, invents a figure, repeats its instructions, adds a link or is not in English | the reply is thrown away; the stored fact answers |
+| No index (never built, deleted, being rebuilt) | starts anyway: `/api/health` is 503 `unhealthy`, `/api/chat` is 503, the page shows a maintenance notice |
+| The index was built with another embedding model, the model is missing, or the index is damaged | refuses to start and says what to run (`make embed`, `make setup`) |
+
 ## Known limitations
 
 - The data is a **snapshot**: "last updated" is the day the pages were loaded, and a note appears beside
-  a date more than 30 days old. Re-run `make ingest` to refresh it.
-- Five pages only, one question at a time (no memory of earlier questions).
+  a date more than 30 days old. Run `make refresh` to refresh it (a running server must be restarted:
+  it reads the index once, at start-up).
+- Five pages only, one question at a time (no memory of earlier questions), in English: a question in
+  another language usually ends in "not in my sources", and a model reply in another script is thrown away.
 - Without a model, how-to questions (for example how to download a statement) end in "not in my
   sources" with the fund house link; the statement steps are not on the five pages in any case.
 - Greetings and questions about the assistant itself also end in "not in my sources".
-- The language model path has been tested against a simulated Groq server and scripted models, not yet
-  against the real service (`make smoke-llm` does that once a key is available).
+- **The language model has not been tried against the real service.** Its path is tested against a
+  simulated Groq server (also over real sockets, in the failure drills) and scripted models that misbehave
+  in ten ways, so what the model writes can never reach a person unchecked; but its model id, its wording
+  rate and the 3-second latency target are unmeasured until someone runs `make smoke-llm` and `make eval`
+  with a key.
+- Personal data is recognised as digits and letters, with separators or invisible characters between
+  them. Digits written as words ("nine eight seven ..."), and a PAN glued to letters with nothing
+  before it ("mypanisABCDE1234F"), are not.
+- The golden set was generated from the pages, so it shows that the assistant reproduces what the pages
+  say, not that the pages are right; its questions were written by the developer and have not had an
+  independent review.
+- The rate limit is kept in memory, per process: with several workers each has its own allowance.
 
 ## Repository layout
 
@@ -184,8 +260,14 @@ rag/        query preparation, retrieval, the router, guardrails, the model clie
 ingest/     loading the five pages, chunking, embedding
 common/     contracts, errors, logging, the Chroma helpers
 config/     settings, aliases, router rules, link and message copy
-eval/       the golden sets and the demo script as data
-scripts/    the gate checks, the smoke test, tuning
+eval/       the golden sets, the evaluation harness and its committed report, the demo script as data
+scripts/    the gate checks, the smoke test, tuning, the golden-set builder
 tests/      offline tests; tests/e2e drives a browser
 docs/       PRD, architecture, the phase briefs, the progress log, screenshots
 ```
+
+## Release
+
+Version 0.1.0 (tag `v0.1.0`). `make gate-7` is the release check: lint, the whole offline test suite,
+the index and the golden set verified, the evaluation (every target met, privacy audit clean) and the
+browser tests. `docs/PROGRESS.md` records what each phase built, decided and left open.

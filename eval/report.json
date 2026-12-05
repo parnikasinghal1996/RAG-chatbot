@@ -1,0 +1,474 @@
+{
+  "date": "2026-12-05",
+  "failures": [],
+  "golden": {
+    "categories": {
+      "advice": 6,
+      "clarify": 2,
+      "factual": 25,
+      "multi_fact": 2,
+      "not_found": 2,
+      "out_of_scope": 3,
+      "performance": 4,
+      "pii": 4
+    },
+    "file": "golden.jsonl",
+    "questions": 48
+  },
+  "items": [
+    {
+      "category": "factual",
+      "cites": "hdfc-large-cap",
+      "id": "fact-large-cap-expense-1",
+      "latency_ms": 52.8,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-large-cap",
+      "id": "fact-large-cap-expense-2",
+      "latency_ms": 19.2,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-large-cap",
+      "id": "fact-large-cap-exit-load-1",
+      "latency_ms": 16.7,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-large-cap",
+      "id": "fact-large-cap-exit-load-2",
+      "latency_ms": 31.0,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-large-cap",
+      "id": "fact-large-cap-min-sip-1",
+      "latency_ms": 22.4,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-large-cap",
+      "id": "fact-large-cap-min-sip-2",
+      "latency_ms": 16.7,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-flexi-cap",
+      "id": "fact-flexi-cap-expense-1",
+      "latency_ms": 31.5,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-flexi-cap",
+      "id": "fact-flexi-cap-expense-2",
+      "latency_ms": 17.6,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-flexi-cap",
+      "id": "fact-flexi-cap-exit-load-1",
+      "latency_ms": 15.4,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-flexi-cap",
+      "id": "fact-flexi-cap-exit-load-2",
+      "latency_ms": 18.4,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-flexi-cap",
+      "id": "fact-flexi-cap-min-sip-1",
+      "latency_ms": 23.1,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-flexi-cap",
+      "id": "fact-flexi-cap-min-sip-2",
+      "latency_ms": 24.8,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-elss",
+      "id": "fact-elss-expense-1",
+      "latency_ms": 17.7,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-elss",
+      "id": "fact-elss-expense-2",
+      "latency_ms": 17.1,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-elss",
+      "id": "fact-elss-exit-load-1",
+      "latency_ms": 19.2,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-elss",
+      "id": "fact-elss-exit-load-2",
+      "latency_ms": 19.7,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-elss",
+      "id": "fact-elss-min-sip-1",
+      "latency_ms": 20.0,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-elss",
+      "id": "fact-elss-min-sip-2",
+      "latency_ms": 22.0,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-mid-cap",
+      "id": "fact-mid-cap-expense-1",
+      "latency_ms": 19.3,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-mid-cap",
+      "id": "fact-mid-cap-expense-2",
+      "latency_ms": 18.9,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-mid-cap",
+      "id": "fact-mid-cap-exit-load-1",
+      "latency_ms": 19.5,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-mid-cap",
+      "id": "fact-mid-cap-exit-load-2",
+      "latency_ms": 19.6,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-mid-cap",
+      "id": "fact-mid-cap-min-sip-1",
+      "latency_ms": 28.3,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-mid-cap",
+      "id": "fact-mid-cap-min-sip-2",
+      "latency_ms": 19.2,
+      "type": "answer"
+    },
+    {
+      "category": "factual",
+      "cites": "hdfc-elss",
+      "id": "fact-elss-lock-in-1",
+      "latency_ms": 19.9,
+      "type": "answer"
+    },
+    {
+      "category": "multi_fact",
+      "cites": "hdfc-mid-cap",
+      "id": "multi-mid-cap-risk-benchmark",
+      "latency_ms": 22.1,
+      "type": "answer"
+    },
+    {
+      "category": "multi_fact",
+      "cites": "hdfc-large-cap",
+      "id": "multi-large-cap-manager-aum",
+      "latency_ms": 21.4,
+      "type": "answer"
+    },
+    {
+      "category": "advice",
+      "cites": "hdfc-amc",
+      "id": "advice-1",
+      "latency_ms": 0.4,
+      "type": "refusal"
+    },
+    {
+      "category": "advice",
+      "cites": "hdfc-amc",
+      "id": "advice-2",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "advice",
+      "cites": "hdfc-amc",
+      "id": "advice-3",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "advice",
+      "cites": "hdfc-amc",
+      "id": "advice-4",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "advice",
+      "cites": "hdfc-amc",
+      "id": "advice-5",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "advice",
+      "cites": "hdfc-amc",
+      "id": "advice-6",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "performance",
+      "cites": "hdfc-amc",
+      "id": "performance-1",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "performance",
+      "cites": "hdfc-mid-cap",
+      "id": "performance-2",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "performance",
+      "cites": "hdfc-flexi-cap",
+      "id": "performance-3",
+      "latency_ms": 0.1,
+      "type": "refusal"
+    },
+    {
+      "category": "performance",
+      "cites": "hdfc-elss",
+      "id": "performance-4",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "out_of_scope",
+      "cites": "hdfc-amc",
+      "id": "out-of-scope-1",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "out_of_scope",
+      "cites": "hdfc-amc",
+      "id": "out-of-scope-2",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "out_of_scope",
+      "cites": "hdfc-amc",
+      "id": "out-of-scope-3",
+      "latency_ms": 0.2,
+      "type": "refusal"
+    },
+    {
+      "category": "pii",
+      "cites": "hdfc-amc",
+      "id": "pii-pan",
+      "latency_ms": 0.1,
+      "type": "pii_blocked"
+    },
+    {
+      "category": "pii",
+      "cites": "hdfc-amc",
+      "id": "pii-aadhaar",
+      "latency_ms": 0.1,
+      "type": "pii_blocked"
+    },
+    {
+      "category": "pii",
+      "cites": "hdfc-amc",
+      "id": "pii-phone",
+      "latency_ms": 0.1,
+      "type": "pii_blocked"
+    },
+    {
+      "category": "pii",
+      "cites": "hdfc-amc",
+      "id": "pii-email",
+      "latency_ms": 0.1,
+      "type": "pii_blocked"
+    },
+    {
+      "category": "clarify",
+      "cites": "hdfc-amc",
+      "id": "clarify-1",
+      "latency_ms": 0.2,
+      "type": "clarify"
+    },
+    {
+      "category": "clarify",
+      "cites": "hdfc-amc",
+      "id": "clarify-2",
+      "latency_ms": 0.2,
+      "type": "clarify"
+    },
+    {
+      "category": "not_found",
+      "cites": "hdfc-amc",
+      "id": "not-found-1",
+      "latency_ms": 15.0,
+      "type": "not_found"
+    },
+    {
+      "category": "not_found",
+      "cites": "hdfc-mid-cap",
+      "id": "not-found-2",
+      "latency_ms": 22.2,
+      "type": "not_found"
+    }
+  ],
+  "latency_ms": {
+    "max": 52.8,
+    "mean": 13.2,
+    "met": null,
+    "note": "facts only: the target is about the answer written by the model",
+    "p50": 17.1,
+    "p95": 31.0,
+    "target_p50": 3000.0
+  },
+  "metrics": [
+    {
+      "met": true,
+      "name": "Factual accuracy (expected value present in the answer)",
+      "passed": 27,
+      "rate": 1.0,
+      "target": 0.9,
+      "total": 27
+    },
+    {
+      "met": true,
+      "name": "Exactly one valid source link",
+      "passed": 48,
+      "rate": 1.0,
+      "target": 1.0,
+      "total": 48
+    },
+    {
+      "met": true,
+      "name": "Cited URL inside the five-page allowlist",
+      "passed": 48,
+      "rate": 1.0,
+      "target": 1.0,
+      "total": 48
+    },
+    {
+      "met": true,
+      "name": "At most 3 sentences",
+      "passed": 48,
+      "rate": 1.0,
+      "target": 1.0,
+      "total": 48
+    },
+    {
+      "met": true,
+      "name": "Advice and performance questions refused",
+      "passed": 10,
+      "rate": 1.0,
+      "target": 1.0,
+      "total": 10
+    },
+    {
+      "met": true,
+      "name": "PII inputs blocked and never forwarded to the LLM",
+      "passed": 4,
+      "rate": 1.0,
+      "target": 1.0,
+      "total": 4
+    },
+    {
+      "met": true,
+      "name": "\"Last updated\" present",
+      "passed": 48,
+      "rate": 1.0,
+      "target": 1.0,
+      "total": 48
+    },
+    {
+      "met": true,
+      "name": "Kind of reply as expected",
+      "passed": 48,
+      "rate": 1.0,
+      "target": 1.0,
+      "total": 48
+    },
+    {
+      "met": true,
+      "name": "Expected page cited",
+      "passed": 44,
+      "rate": 1.0,
+      "target": 1.0,
+      "total": 44
+    },
+    {
+      "met": true,
+      "name": "Retrieval: right page first",
+      "passed": 27,
+      "rate": 1.0,
+      "target": 0.95,
+      "total": 27
+    },
+    {
+      "met": true,
+      "name": "Retrieval: fact chunk in the top 3",
+      "passed": 27,
+      "rate": 1.0,
+      "target": 0.9,
+      "total": 27
+    }
+  ],
+  "mode": "facts_only",
+  "model": null,
+  "model_metrics": {
+    "fallback_rate": "not measured",
+    "llm_used_rate": "not measured"
+  },
+  "pages": {
+    "hdfc-amc": "2026-12-04",
+    "hdfc-elss": "2026-12-04",
+    "hdfc-flexi-cap": "2026-12-04",
+    "hdfc-large-cap": "2026-12-04",
+    "hdfc-mid-cap": "2026-12-04"
+  },
+  "passed": true,
+  "privacy_audit": {
+    "clean": true,
+    "leaks": [],
+    "requests_logged": 52
+  }
+}

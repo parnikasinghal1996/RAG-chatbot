@@ -7,11 +7,9 @@ RUFF ?= $(PY) -m ruff
 BOOTSTRAP_PY ?= $(shell command -v python3.11 || command -v python3)
 OFFLINE ?=
 
-NOT_IMPL = echo "not implemented yet (phase $(1))"; exit 1
-
 .DEFAULT_GOAL := help
 
-.PHONY: help setup check-env load discover chunk embed ingest check-retrieval tune-threshold ask serve eval smoke-llm refresh \
+.PHONY: help setup check-env load discover chunk embed ingest check-retrieval tune-threshold ask serve golden eval smoke-llm refresh \
 	test test-network lint gate-0 gate-1 gate-2 gate-3 gate-4 gate-5 gate-6 gate-7
 
 help: ## Show targets
@@ -51,8 +49,11 @@ tune-threshold: ## Phase 4: score distributions and a suggested MIN_SIM (EMBED=n
 serve: ## Phase 6: run the API and the chat page at http://127.0.0.1:8000 (NO_LLM=1: facts only; ARGS="--port 9000")
 	HF_HUB_OFFLINE=1 $(PY) -m app.main $(if $(NO_LLM),--no-llm,) $(ARGS)
 
-eval: ## Phase 7: golden-set evaluation
-	@$(call NOT_IMPL,7)
+golden: ## Phase 7: rebuild eval/golden.jsonl from the loaded pages (CHECK=1: only check that it is current)
+	$(PY) scripts/build_golden.py $(if $(CHECK),--check,)
+
+eval: ## Phase 7: the golden-set evaluation; writes eval/report.md and report.json (NO_LLM=1: facts only)
+	$(PY) eval/run_eval.py --out eval/ $(if $(NO_LLM),--no-llm,)
 
 ask: ## Phase 5: one question through the whole pipeline: make ask Q="Expense ratio of HDFC Mid Cap Fund?" [NO_LLM=1]
 	$(PY) -m app.pipeline $(if $(NO_LLM),--no-llm,) "$(Q)"
@@ -60,7 +61,7 @@ ask: ## Phase 5: one question through the whole pipeline: make ask Q="Expense ra
 smoke-llm: ## Phase 5: five real questions against Groq (needs GROQ_API_KEY and api.groq.com)
 	$(PY) scripts/smoke_llm.py
 
-refresh: ingest eval ## Reload data, rebuild the index, re-run the evaluation
+refresh: ingest eval ## Reload the pages, rebuild the index, re-run the evaluation (stops if a page's figures changed: make golden)
 
 test: ## Run the offline test suite
 	$(PYTEST) -q
@@ -114,5 +115,11 @@ gate-6: ## Phase 6 exit gate: unit tests, the demo prompts on the real app, then
 	$(PY) scripts/check_demo.py
 	$(PYTEST) tests/e2e -q -m e2e
 
-gate-7:
-	@$(call NOT_IMPL,7)
+gate-7: ## Phase 7 exit gate: lint, every test, the golden set is current, every target is met, the browser tests
+	$(RUFF) check .
+	$(RUFF) format --check .
+	$(PYTEST) -q
+	$(PY) -m ingest.embed --check
+	$(PY) scripts/build_golden.py --check
+	$(PY) eval/run_eval.py --out eval/
+	$(PYTEST) tests/e2e -q -m e2e

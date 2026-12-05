@@ -22,9 +22,10 @@ from config.settings import get_settings
 from eval.demo import DEMO, judge
 from ingest.sources import SOURCES
 from rag.compose import load_messages, make_composer
-from rag.guardrails import scan_pii
+from rag.guardrails import PII_PATTERNS, scan_pii
 from tests.e2e.conftest import SCREENS, TYPED, ask
 from tests.test_guardrails import PII_FOUND, PII_ORDINARY
+from tests.test_pii_obfuscated import FOLDED, FOLDED_ORDINARY
 
 pytestmark = pytest.mark.e2e
 
@@ -378,6 +379,8 @@ def test_trying_again_replaces_the_notice_rather_than_stacking_them(open_page):
         "OTP is 482913, exit load?",
         "account number 123456789012345",
         "ABCDE1234F and 9876543210 and a.b@example.com",
+        "My PAN is A\u200bB\u200bC\u200bD\u200bE\u200b1\u200b2\u200b3\u200b4\u200bF, exit load?",
+        "call me on \uff19\uff18\uff17\uff16\uff15\uff14\uff13\uff12\uff11\uff10 about ELSS",
     ],
 )
 def test_the_blocked_message_is_word_for_word_the_servers(open_page, text):
@@ -404,11 +407,25 @@ EXTRA_PII_CASES = [
     "₹1,00,000 and NIFTY Midcap 150",
     "नमस्ते ABCDE1234F",
     "line one\nABCDE1234F",
+    # written out one character at a time, and the numbers next to each other that are not
+    "A B C D E 1 2 3 4 F",
+    "my pan is a-b-c-d-e-1-2-3-4-f ok",
+    "ABCDE 1234 F",
+    "9 8 7 6 5 4 3 2 1 0",
+    "+91 9-8-7-6-5-4-3-2-1-0",
+    "1 2 3 4 5 6 7 8 9 0 1 2",
+    "account number 1 2 3 4 5 6 7",
+    "OTP is 4 8 2 9 1 3",
+    "4.8.2.9 otp",
+    "100 200 300",
+    "2019 2020 2021",
+    "a b c d e f g h",
 ]
 
 
 def test_the_browsers_check_agrees_with_the_servers_on_every_example(open_page):
     texts = [text for text, _ in PII_FOUND] + PII_ORDINARY + EXTRA_PII_CASES
+    texts += [text for text, _ in FOLDED] + FOLDED_ORDINARY  # full-width and invisible characters
     page, _ = open_page()
     client = page.evaluate(
         """async (texts) => {
@@ -422,7 +439,7 @@ def test_the_browsers_check_agrees_with_the_servers_on_every_example(open_page):
            }""",
         texts,
     )
-    assert client["compiled"] == 8  # this browser can read every one of the server's patterns
+    assert client["compiled"] == len(PII_PATTERNS)  # it can read every one of them
     disagreements = [
         (text, server, found)
         for text, found in zip(texts, client["kinds"], strict=True)

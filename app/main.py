@@ -30,7 +30,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.ratelimit import SlidingWindowLimiter
@@ -54,6 +54,12 @@ from rag.guardrails import PII_PATTERNS
 
 STATIC_DIR = PROJECT_ROOT / "app" / "static"
 CHAT_PATH = "/api/chat"
+# A chat request is JSON holding a message of at most MAX_QUERY_CHARS characters. JSON writes a
+# character in at most 12 bytes (two \uXXXX escapes for one outside the basic plane), so 16 bytes a
+# character and a kilobyte for the rest is more than any acceptable request needs; anything larger
+# is not a question and is not read.
+BODY_BYTES_PER_CHAR = 16
+BODY_EXTRA_BYTES = 1024
 
 # The page loads only its own files: no inline script or style, no outside fonts, no analytics.
 CONTENT_SECURITY_POLICY = "; ".join(
@@ -107,11 +113,18 @@ class SecurityHeaders:
         await self.app(scope, receive, send_with_headers)
 
 
+def body_limit(max_chars: int) -> int:
+    """The most bytes a chat request may have, for messages of up to ``max_chars`` characters."""
+    return BODY_BYTES_PER_CHAR * max_chars + BODY_EXTRA_BYTES
+
+
 class ChatGuard:
-    """For every POST to ``/api/chat``, before anything reads the body: give the request its id
-    (every log line made for it carries it) and apply the rate limit. Doing this ahead of the
-    framework means a malformed request counts against the limit too; one that is turned away
-    never reaches the app."""
+    """For every POST to ``/api/chat``, before the framework reads the body: give the request its
+    id (every log line made for it carries it), apply the rate limit, and read the body, at most
+    ``max_body`` bytes of it. Doing this ahead of the framework means a malformed request counts
+    against the limit too, and that an oversized one is refused without being held in memory (a
+    declared length is only an early refusal: what arrives is counted, so a chunked upload gets
+    no further). A request that is turned away never reaches the app."""
 
     def __init__(
         self,
@@ -119,10 +132,32 @@ class ChatGuard:
         *,
         limiter: SlidingWindowLimiter,
         reject: Callable[[int], Response],
+        reject_large: Callable[[], Response],
+        max_body: int,
     ) -> None:
         self.app = app
         self.limiter = limiter
         self.reject = reject  # retry_after_s -> the 429 reply
+        self.reject_large = reject_large  # -> the 413 reply
+        self.max_body = max_body
+
+    async def _body(self, scope: Scope, receive: Receive) -> bytes | None:
+        """The whole request body, or None when it is larger than ``max_body``."""
+        declared = Headers(scope=scope).get("content-length", "")
+        if declared.isdigit() and int(declared) > self.max_body:
+            return None
+        chunks: list[bytes] = []
+        size = 0
+        while True:
+            message = await receive()  # a disconnect has no body and no more_body: it ends the loop
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if size > self.max_body:
+                return None
+            chunks.append(chunk)
+            if not message.get("more_body", False):
+                break
+        return b"".join(chunks)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != CHAT_PATH:
@@ -135,7 +170,23 @@ class ChatGuard:
             log_event("api.rejected", reason="rate_limited", retry_after_s=decision.retry_after_s)
             await self.reject(decision.retry_after_s)(scope, receive, send)
             return
-        await self.app(scope, receive, send)
+        body = await self._body(scope, receive)
+        if body is None:
+            log_event("api.rejected", reason="too_large")
+            await self.reject_large()(scope, receive, send)
+            return
+        delivered = False
+
+        async def replay() -> Message:
+            """The body that was read, as one message; afterwards the real ``receive`` again (the
+            app may still ask whether the client has gone)."""
+            nonlocal delivered
+            if delivered:
+                return await receive()
+            delivered = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        await self.app(scope, replay, send)
 
 
 def payload(reply: ChatResponse) -> dict[str, Any]:
@@ -236,8 +287,23 @@ def create_app(
         reply = current.composer.failure("rate_limited") if current else _bare_error()
         return respond(reply, 429, **{"Retry-After": str(retry_after_s)})
 
-    # the last one added is the outermost, so the security headers also cover a 429
-    app.add_middleware(ChatGuard, limiter=limiter, reject=too_many_requests)
+    def too_large() -> JSONResponse:
+        current = app.state.runtime
+        reply = (
+            current.composer.failure("invalid", max_chars=settings.max_query_chars)
+            if current
+            else _bare_error()
+        )
+        return respond(reply, 413)
+
+    # the last one added is the outermost, so the security headers also cover a 429 and a 413
+    app.add_middleware(
+        ChatGuard,
+        limiter=limiter,
+        reject=too_many_requests,
+        reject_large=too_large,
+        max_body=body_limit(settings.max_query_chars),
+    )
     app.add_middleware(SecurityHeaders)
 
     def runtime_of(request: Request) -> Runtime:

@@ -5,14 +5,16 @@ synthetic index."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 
 import pytest
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from app import main as main_module
-from app.main import CHAT_PATH, CONTENT_SECURITY_POLICY, create_app
+from app.main import CHAT_PATH, CONTENT_SECURITY_POLICY, ChatGuard, body_limit, create_app
 from app.pipeline import Pipeline
 from app.ratelimit import SlidingWindowLimiter
 from app.runtime import Runtime
@@ -573,3 +575,166 @@ def test_no_client_address_reaches_a_log(make_client, capsys, caplog):
     everything = captured.out + captured.err + caplog.text
     assert "203.0.113.77" not in everything and "40123" not in everything
     assert "rate_limited" in everything  # ...though the event itself was logged
+
+
+# --- request size -----------------------------------------------------------------------------
+
+LIMIT = body_limit(SETTINGS.max_query_chars)
+REQUEST = b'{"message": "Expense ratio of HDFC Mid Cap Fund?"}'
+
+
+def padded(size: int) -> bytes:
+    """A valid chat request with spaces after it, ``size`` bytes in all."""
+    return REQUEST + b" " * (size - len(REQUEST))
+
+
+def send(client: TestClient, body: bytes, **headers: str):
+    headers = {"Content-Type": "application/json", **headers}
+    return client.post(CHAT_PATH, content=body, headers=headers)
+
+
+def test_the_limit_is_sixteen_bytes_a_character_and_a_kilobyte_for_the_rest():
+    assert body_limit(300) == 16 * 300 + 1024 == 5824
+    assert body_limit(1) == 1040
+    # no JSON encoding of a message of the allowed length is bigger: the worst is a character
+    # outside the basic plane, which JSON writes as two six-byte escapes
+    worst = json.dumps({"message": "\U0001f600" * 300}).encode()
+    assert len(worst) == 300 * 12 + len('{"message": ""}') < body_limit(300)
+
+
+def test_a_body_at_the_limit_is_answered_and_one_byte_more_is_refused_unread(make_client):
+    pipeline = FakePipeline()
+    client = make_client(pipeline)
+    assert send(client, padded(LIMIT)).status_code == 200
+    over = send(client, padded(LIMIT + 1))
+    assert over.status_code == 413
+    body = over.json()
+    assert body["type"] == "error" and body["source"] is None
+    assert body["message"] == MESSAGES.request_invalid.format(max=SETTINGS.max_query_chars)
+    assert send(client, padded(100)).status_code == 200  # and the app carries on
+    assert len(pipeline.messages) == 2  # the refused one never reached it
+
+
+def test_the_refusal_has_the_security_headers_and_is_not_cached(make_client):
+    over = send(make_client(), padded(LIMIT + 1))
+    assert over.status_code == 413
+    assert over.headers["Cache-Control"] == "no-store"
+    assert over.headers["Content-Security-Policy"] == CONTENT_SECURITY_POLICY
+    assert over.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_a_declared_length_over_the_limit_is_enough_to_refuse_it(make_client):
+    pipeline = FakePipeline()
+    over = send(make_client(pipeline), REQUEST, **{"Content-Length": str(LIMIT + 1)})
+    assert over.status_code == 413 and pipeline.messages == []
+
+
+def test_an_oversized_request_still_counts_against_the_rate_limit(make_client):
+    client = make_client(limiter=SlidingWindowLimiter(2))
+    assert send(client, padded(LIMIT + 1)).status_code == 413
+    assert send(client, padded(LIMIT + 1)).status_code == 413
+    assert send(client, padded(LIMIT + 1)).status_code == 429  # not read, but not free
+
+
+def test_the_refusal_is_logged_by_its_reason_and_never_with_the_body(make_client, capsys):
+    secret = "ABCDE1234F-in-a-body-that-is-too-big"
+    body = b'{"message": "' + secret.encode() + b'"}'
+    send(make_client(), body.ljust(LIMIT + 1))
+    err = capsys.readouterr().err
+    rejected = [e for e in logged(err) if e["event"] == "api.rejected"]
+    assert [e["reason"] for e in rejected] == ["too_large"] and "request_id" in rejected[0]
+    assert secret not in err
+
+
+def drive(chunks, *, declared=None, method="POST", path=CHAT_PATH, limit=100, goes_away=False):
+    """Call a ChatGuard (around an app that records the body it is given) with a request whose
+    body arrives in ``chunks``. Returns the bodies the app was given, the statuses sent and how
+    many times the guard or the app asked for a message."""
+    given: list[bytes] = []
+    statuses: list[int] = []
+    asked = 0
+    pending = list(chunks)
+
+    async def receive():
+        nonlocal asked
+        asked += 1
+        if pending:
+            chunk = pending.pop(0)
+            return {"type": "http.request", "body": chunk, "more_body": bool(pending) or goes_away}
+        return {"type": "http.disconnect"}
+
+    async def send_message(message):
+        if message["type"] == "http.response.start":
+            statuses.append(message["status"])
+
+    async def inner(scope, receive, send):
+        body = b""
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                break
+            body += message["body"]
+            if not message["more_body"]:
+                break
+        given.append(body)
+        assert (await receive())["type"] == "http.disconnect"  # the real receive is still behind it
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    guard = ChatGuard(
+        inner,
+        limiter=SlidingWindowLimiter(1000),
+        reject=lambda retry_after: JSONResponse({}, 429),
+        reject_large=lambda: JSONResponse({}, 413),
+        max_body=limit,
+    )
+    headers = [] if declared is None else [(b"content-length", declared.encode())]
+    scope = {
+        "type": "http",
+        "method": method,
+        "path": path,
+        "headers": headers,
+        "client": ("testclient", 1),
+    }
+    asyncio.run(guard(scope, receive, send_message))
+    return given, statuses, asked
+
+
+def test_a_body_that_arrives_in_pieces_is_put_together_for_the_app():
+    given, statuses, _ = drive([b"a" * 40, b"b" * 40, b"c" * 20])  # exactly the limit
+    assert given == [b"a" * 40 + b"b" * 40 + b"c" * 20] and statuses == [200]
+
+
+def test_a_chunked_body_over_the_limit_is_refused_and_not_read_to_the_end():
+    given, statuses, asked = drive([b"x" * 40] * 50)  # 2000 bytes, with no declared length
+    assert given == [] and statuses == [413]
+    assert asked == 3  # it stopped at the piece that crossed the limit: nothing more was held
+
+
+def test_a_declared_length_over_the_limit_is_refused_before_a_byte_is_read():
+    given, statuses, asked = drive([b"x"], declared="101")
+    assert given == [] and statuses == [413] and asked == 0
+
+
+def test_a_length_that_is_declared_smaller_than_what_arrives_is_not_believed():
+    given, statuses, _ = drive([b"x" * 60, b"y" * 60], declared="10")
+    assert given == [] and statuses == [413]
+
+
+def test_a_length_that_is_not_a_number_is_ignored_and_what_arrives_is_counted():
+    assert drive([b"x" * 60, b"y" * 60], declared="abc")[1] == [413]
+    assert drive([b"x" * 60], declared="abc")[1] == [200]
+
+
+def test_a_client_that_goes_away_mid_body_does_not_break_the_guard():
+    given, statuses, _ = drive([b"abc"], goes_away=True)  # "more to come", then a disconnect
+    assert given == [b"abc"] and statuses == [200]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [("GET", CHAT_PATH), ("POST", "/api/meta"), ("GET", "/")]
+)
+def test_only_a_post_to_chat_is_read_by_the_guard(method, path):
+    # the app is handed the real receive, so the guard asked for nothing itself
+    given, statuses, asked = drive([b"x" * 500], method=method, path=path, declared="500")
+    assert given == [b"x" * 500] and statuses == [200] and asked == 2
