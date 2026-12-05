@@ -97,6 +97,13 @@ def test_empty_values_mean_unset(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
         {"llm_timeout_s": 0},
         {"max_query_chars": 0},
         {"rate_limit_per_min": 0},
+        # ChromaDB collection names: 3-512 characters, [a-zA-Z0-9._-], alphanumeric at both ends.
+        {"collection": "ab"},
+        {"collection": "-leading-dash"},
+        {"collection": "trailing_"},
+        {"collection": "has space"},
+        {"collection": "café-index"},
+        {"collection": "a" * 501},
     ],
 )
 def test_invalid_values_rejected(bad: dict):

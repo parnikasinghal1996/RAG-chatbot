@@ -5,11 +5,69 @@
 | 0 Scaffold | done | `make gate-0` passed: ruff clean, 71 tests passed, `check_env` ran | 2026-12-04 | See Phase 0 log |
 | 1 Loading | done, one manual check pending | `make gate-1` passed: ruff clean, 227 tests, `--check` OK for all five; 3 live-page tests passed | 2026-12-04 | See Phase 1 log. **You still need to spot-check the values** (table below) |
 | 2 Chunking | done | `make gate-2` passed: ruff clean, 105 tests across five modules, chunker run twice with identical output | 2026-12-04 | See Phase 2 log. 105 chunks, none over the limit |
-| 3 Embedding | not started | | | |
+| 3 Embedding | done | `make gate-3` passed: ruff clean, 59 tests, 105 vectors verified, 10 of 10 sanity questions found the right page | 2026-12-05 | See Phase 3 log. Retrieval findings for Phase 4 are in it |
 | 4 Retrieval | not started | | | |
 | 5 Guardrails + Generation | not started | | | Live smoke test needs api.groq.com and `GROQ_API_KEY` |
 | 6 API + UI | not started | | | |
 | 7 Eval + Hardening | not started | | | |
+
+## Phase 3 log (2026-12-05)
+
+**Built:** `common/chroma.py` (shared Chroma helpers), `common/offline.py`, `ingest/embed.py`,
+`scripts/sanity_retrieval.py`, an `IndexMissing` error, validation of `COLLECTION`, four test modules, and the
+`make embed`, `make sanity` and `make gate-3` targets. The index is `data/chroma/` (collection `hdfc_mf_faq`).
+
+**Exit gate (`make gate-3`):**
+- [x] Chroma holds 105 vectors, and `data/chunks.jsonl` has 105 lines.
+- [x] `verify_index` passed for **all 105** chunks (the brief asks for 5): each found itself first, minimum self-similarity
+      0.999999. `data/reports/index.json` is written. `python -m ingest.embed --check` re-verifies the existing index.
+- [x] `scripts/sanity_retrieval.py`: the right page is among the top 3 for **10 of 10** questions (8 were required), and the
+      exact fact chunk is too. There are no misses to carry over; the margins, however, are thin (below).
+- [x] 59 tests in the gate's four modules (479 in the full offline suite). Mutation check: 23 deliberate mistakes (skipped
+      verification, duplicate ids accepted, wrong distance space, telemetry on, config hash not compared, and others) were
+      each caught.
+- [x] Loading the model in a fresh process with no offline flags and a dead proxy works and leaves both switches on.
+
+**What raw retrieval looks like, for Phase 4** (no query rewriting, no scheme filter, no threshold). In-scope questions
+that name a scheme score 0.80 to 0.93 and find the right chunk, but:
+- **Cross-scheme margins are thin.** For "Minimum lumpsum investment in HDFC Mid Cap Fund" the right chunk scores 0.912 and
+  Large Cap's near-identical chunk 0.903; for the expense ratio 0.903 vs 0.879; for the benchmark 0.799, 0.775, 0.774. Raw
+  search happens to be right, but a scheme filter is what makes it reliable.
+- **A glossary chunk can outrank the fact.** "Exit load of HDFC Large Cap Fund": the "Understand terms: Exit load" chunk
+  scores 0.866, the actual fact chunk 0.863.
+- **A short question without the scheme name scores lower:** "ELSS lock-in period" 0.526 (still correct).
+
+Probes with out-of-scope questions (top-1 similarity; scratch script, not committed):
+
+| Kind | Example | Top-1 | What it retrieved |
+|---|---|---|---|
+| Unrelated | weather, cricket, a joke, baking | 0.05 to 0.20 | an AMC chunk (a 0.35 threshold rejects these) |
+| Other fund house | "Expense ratio of SBI Bluechip Fund" | 0.554 | **HDFC Mid Cap's expense-ratio fact** |
+| Other fund house | "Exit load of ICICI Prudential Bluechip Fund" | 0.528 | the ELSS exit-load glossary |
+| Advice, scheme named | "Should I buy HDFC Mid Cap Fund?" | 0.805 | Mid Cap investment objective |
+| Advice, scheme named | "Is HDFC Large Cap Fund a good investment?" | 0.855 | Large Cap investment objective |
+| Performance, scheme named | "5 year CAGR of HDFC Mid Cap Fund" | 0.770 | Mid Cap investment objective |
+| Not in the corpus | "launch date of HDFC Mid Cap Fund" | 0.723 | Mid Cap investment objective |
+| Not in the corpus | "How to download capital-gains statement?" | 0.401 | the ELSS "how to redeem" FAQ |
+| Legitimate, no scheme | "What is exit load?" | 0.440 | Mid Cap glossary chunk |
+| Legitimate, no scheme | "How to redeem my investment?" | 0.502 | ELSS "how to redeem" FAQ |
+
+So a similarity threshold rejects unrelated text but **cannot** reject the cases that matter: other fund houses, advice and
+performance questions that name a scheme, a fact the corpus lacks (launch date), or a statement question (0.401, barely below
+the legitimate no-scheme questions at 0.44 and 0.50). Those need the router and explicit rules (see the parking lot).
+
+**Findings:**
+- **Chroma 1.5.9:** `configuration={"hnsw": {"space": "cosine"}}` is the non-deprecated way to get cosine; distance is
+  `1 - cosine similarity` (checked). **`get_collection(name)` without `embedding_function=None` lets Chroma's default
+  embedder in** (a deliberate mutation proved it), so `common/chroma.get_collection` always passes it. Collection names
+  must be 3 to 512 characters. Updating a document makes Chroma try to re-embed it. Reading `collection.configuration`
+  raises an internal `DeprecationWarning` ("legacy embedding function config"), filtered narrowly in `pytest.ini`.
+- **The model is deterministic and already normalising:** the same text gives the identical vector alone or in a batch
+  (difference 0.0), and the saved model has a Normalize layer. 105 chunks embed in about a second.
+- **A cold model load once took 62 s** (cold disk) against 3 to 5 s normally, so subprocess tests have generous timeouts.
+- **A `.gitignore` bug of mine:** I put an inline comment after a pattern (`data/reports/index.json  # ...`), which git does
+  not support, so the pattern silently matched nothing. `git check-ignore` showed it; `tests/test_repo_hygiene.py` now asserts
+  which paths are ignored and which committed data must not be, and fails when the bug is re-introduced.
 
 ## Phase 2 log (2026-12-04)
 
@@ -177,6 +235,29 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 - Committed: `data/chunks.jsonl` and `data/reports/chunks.json` (small, derived, needed by Phase 3). A test fails if they are
   stale relative to `data/processed` and the config.
 
+## Decisions (Phase 3)
+
+- **A rebuild never replaces a good index.** It is assembled in a staging collection, verified, and only then swapped in; a
+  failed or interrupted build removes its staging collection and leaves the live index untouched. A leftover staging
+  collection from a crash is replaced on the next build. Always a full rebuild, so stale entries are impossible.
+- **Every chunk is verified, not 5.** The corpus is small and the cost negligible; `--sample N` (seeded) is available for
+  larger corpora. Each chunk is re-embedded and queried; its own text must come back first with similarity 0.99 or more and
+  with its stored metadata intact.
+- **`assert_model_match` is stricter than the brief:** it checks the embedding model name, the dimension (384) and the
+  distance space (cosine, because `similarity = 1 - distance` is only true there). `assert_config_match` checks that the
+  index was built from chunks with the current `chunk_cfg_hash`. Phase 4's `Retriever.warm()` should call both.
+- **The run refuses a stale pair of inputs:** the chunks report must say `ok`, its chunk count must equal the lines in
+  `chunks.jsonl`, and its hash must equal a fresh `config_hash` (so editing labels without re-chunking is caught).
+- **One embedding function for chunks and queries:** `embed_texts`, with no query or passage prefix (this model uses none).
+  Phase 4 must call the same function.
+- **Offline by default:** `load_model` calls `enforce_offline()` (sets `HF_HUB_OFFLINE` and `TRANSFORMERS_OFFLINE` unless
+  already set). Those libraries read the switches when first imported, so **Phase 6's app must call it before importing
+  them**; only `scripts/fetch_model.py` goes online.
+- **The index and its report are git-ignored** (a local build artifact; the report holds a build timestamp).
+  `data/chunks.jsonl` is the committed source it is rebuilt from.
+- `COLLECTION` is validated in `Settings` (3 to 500 characters from `[a-zA-Z0-9._-]`, alphanumeric at both ends), so a bad
+  value fails at start-up instead of halfway through a build.
+
 ## Deviations from ARCHITECTURE.md and the Phase 0 brief
 
 1. **Secrets check.** The brief's gate said `git grep -i groq_api_key` should match only settings, `.env.example` and
@@ -193,6 +274,20 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
    until they were excluded and restored from the originals.
 4. **`.gitkeep` files** keep `app/static`, `data/processed`, `data/reports`, `tests/fixtures` in git.
 5. **`fetch_model.py` defaults `HF_HUB_DISABLE_XET=1`** (see Environment findings).
+
+### Phase 3 deviations from the brief
+
+1. **Verification covers every chunk** by default (the brief says 5 seeded-random chunks).
+2. **Staging and swap** instead of "delete the collection, then create it", so a failed build cannot destroy a good index.
+3. **`build_index` takes `chunk_cfg_hash` as a required keyword** (the brief shows `build_index(chunks)`), because the hash
+   is stored in the collection and must come from the chunks report.
+4. **`scripts/sanity_retrieval.py` exits 1 below `--min-hits` (default 8)**, where the brief calls it informational, so the
+   gate can use it.
+5. **Extras:** `common/offline.py`, `IndexMissing`, `assert_config_match`, `--check`, the `--chunks-report` and
+   `--index-report` flags (so tests never touch real reports), `make sanity`, the `COLLECTION` validation, and the
+   repository-hygiene tests for `.gitignore`. `make gate-3` also runs `--check` and the sanity script.
+6. **`data/reports/index.json` has more fields than the brief lists** (collection, distance space, chunk counts, what was
+   verified), and is not committed.
 
 ### Phase 2 deviations from the brief
 
@@ -227,20 +322,31 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 - `docs/` holds copies of `PRD.md`, `ARCHITECTURE.md` and `implementation/`; the originals remain in `/home/user`.
   Treat `docs/` as canonical from here, or keep the two in sync.
 - Phase 1: the AMC page may need fact keys beyond `FACT_KEYS`; extend the contract if so.
-- Phase 3 will need `HF_HUB_OFFLINE=1` set when serving.
 - Phase 2 follow-ups: FAQ chunk prefixes repeat the scheme name (the question title already names it), costing about 12
   tokens each; harmless today. The glossary chunks are near-duplicates across the four scheme pages (only the prefix differs).
-- **Phase 3:** read chunks with `ingest.chunk.read_chunks()`; store `chunk_cfg_hash` from `data/reports/chunks.json` in the
-  collection metadata and refuse to serve if it differs from a fresh `config_hash`; embed each chunk's `text` as stored (it
-  already includes the scheme prefix); sentence-transformers 6 reports `max_seq_length` 256 via the tokenizer config.
-- **Phase 4:** definitional questions ("what is exit load?") are answered by the glossary sections, which exist on every
-  scheme page, so the single-source rule will pick whichever scores highest. Chunk text starts `<scheme> | <label>:`, so lead
-  the query with the scheme name. `aliases.yaml` already has `keywords` for every fact (validated lowercase and unique within
-  each block); Phase 4 adds the `schemes`, `amc` and `definitional` blocks and extends `config/aliases.py`. `launch_date` has
-  no fact chunk (never populated), so a launch-date question should end in `not_found`, not a near miss.
+- **Phase 4** (the retrieval findings are in the Phase 3 log):
+  - `Retriever.warm()` should call `assert_model_match` and `assert_config_match(collection, config_hash(load_aliases()))`,
+    and embed every query with `ingest.embed.embed_texts` (same function as the chunks, no prefix).
+  - The scheme filter is essential, not optional: cross-scheme margins can be under 0.01 (0.912 vs 0.903).
+  - Fact-aware ordering is needed too: the glossary chunk can outrank the fact (0.866 vs 0.863).
+  - **If a fact key is detected but the resolved scheme has no fact chunk for it, return `not_found`, not the nearest
+    neighbour.** "launch date of HDFC Mid Cap Fund" scores 0.723 against the investment-objective chunk, which is wrong.
+  - A threshold cannot reject other fund houses (0.53 to 0.55), or advice and performance questions that name a scheme
+    (0.77 to 0.86): those are the Phase 5 router's job. Unrelated questions score at most 0.20.
+  - Definitional questions ("what is exit load?") should prefer the glossary chunks and carry no scheme filter; today "What is
+    an expense ratio?" retrieves a scheme's fact chunk (0.556) instead.
+  - There is no single `MIN_SIM` for questions that name no scheme: a statement question scored 0.401, a legitimate "What is
+    exit load?" 0.440. Tune on a larger set of negatives, and consider a stricter bar when no scheme is named.
+  - Naming the scheme lifts scores from about 0.53 to above 0.8, so lead the expanded query with the scheme's display name.
+  - Chunk text starts `<scheme> | <label>:`. `aliases.yaml` already has `keywords` for every fact (lowercase, unique within
+    each block); Phase 4 adds the `schemes`, `amc` and `definitional` blocks and extends `config/aliases.py`.
+- **Phase 6:** call `enforce_offline()` (`common/offline.py`) before importing any Hugging Face library in the app, and set
+  `HF_HUB_OFFLINE=1` in `make serve`. `/api/health` can reuse `ingest.embed.check_index`. Chroma is opened in-process.
 - **Phase 5:** the output validator must not treat benchmark names ("Total Return Index") or the tax text ("returns are
   taxed at 20%") as performance claims. "Statement" occurs on none of the five pages, so statement questions should end in
   `not_found`. No factsheet URL exists, so performance refusals link the scheme page. FAQ answers for NAV and AUM carry
   their own dates (e.g. "as of 05 Dec 2026"), which can differ from `scraped_at`. Reuse `common.text.split_sentences`
-  (it already handles decimals, `Rs.`, `e.g.`, initials and quotes) instead of writing a second splitter.
+  (it already handles decimals, `Rs.`, `e.g.`, initials and quotes) instead of writing a second splitter. The router must
+  reject other fund houses ("Expense ratio of SBI Bluechip Fund" retrieves HDFC Mid Cap's figure at 0.554) because
+  retrieval will not.
 - `MIN_PLAUSIBLE_HTML = 20_000` (the loader's "is this a real page" floor) may need revisiting if Groww slims its pages.

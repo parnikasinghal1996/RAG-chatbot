@@ -6,6 +6,8 @@
 models/
 data/raw/
 data/chroma/
+# holds a build timestamp, like the index itself
+data/reports/index.json
 
 # python / tooling caches
 __pycache__/

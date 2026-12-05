@@ -35,5 +35,9 @@ class IndexMismatch(AppError):
     """The vector index was built with a different embedding model or configuration."""
 
 
+class IndexMissing(IndexMismatch):
+    """There is no vector index to open (never built, or its collection is gone)."""
+
+
 class LLMUnavailable(AppError):
     """The LLM could not be reached or returned an unusable response."""

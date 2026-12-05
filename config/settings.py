@@ -38,7 +38,11 @@ class Settings(BaseSettings):
     embed_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embed_model_path: Path = PROJECT_ROOT / "models" / "all-MiniLM-L6-v2"
     chroma_path: Path = PROJECT_ROOT / "data" / "chroma"
-    collection: str = "hdfc_mf_faq"
+    # ChromaDB wants 3-512 characters from [a-zA-Z0-9._-], starting and ending alphanumeric. The
+    # builder adds a 9-character staging suffix, so the name itself is limited to 500.
+    collection: str = Field(
+        default="hdfc_mf_faq", pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,498}[a-zA-Z0-9]$"
+    )
 
     # --- Retrieval ---
     top_k: int = Field(default=4, ge=1)

@@ -34,8 +34,11 @@ discover: ## Phase 1: analyse the pages and refresh docs/source_schema.md (OFFLI
 chunk: ## Phase 2: chunk the processed documents into data/chunks.jsonl
 	$(PY) -m ingest.chunk
 
-embed: ## Phase 3: embed chunks into ChromaDB
-	@$(call NOT_IMPL,3)
+embed: ## Phase 3: embed the chunks into ChromaDB (rebuilds and verifies the index)
+	$(PY) -m ingest.embed
+
+sanity: ## Phase 3: ten fixed queries against the index (informational)
+	$(PY) scripts/sanity_retrieval.py
 
 ingest: load chunk embed ## Phases 1-3 in order
 
@@ -79,8 +82,12 @@ gate-2: ## Phase 2 exit gate (also re-checks that a second run reproduces the fi
 	$(PY) -m ingest.chunk
 	$(PY) -m ingest.chunk --check
 
-gate-3:
-	@$(call NOT_IMPL,3)
+gate-3: ## Phase 3 exit gate: rebuild and verify the index, then ask the ten sanity questions
+	$(RUFF) check .
+	$(PYTEST) tests/test_chroma.py tests/test_offline.py tests/test_embed.py tests/test_sanity_retrieval.py -q
+	$(PY) -m ingest.embed
+	$(PY) -m ingest.embed --check
+	$(PY) scripts/sanity_retrieval.py
 
 gate-4:
 	@$(call NOT_IMPL,4)
