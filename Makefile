@@ -103,7 +103,7 @@ gate-4: ## Phase 4 exit gate: the existing index is sound, tests pass, the golde
 
 gate-5: ## Phase 5 exit gate: tests, then the real pipeline on the real pages with no model
 	$(RUFF) check .
-	$(PYTEST) tests/test_guardrails.py tests/test_router.py tests/test_prompts.py tests/test_llm.py tests/test_fallback.py tests/test_generate.py tests/test_compose.py tests/test_corpus.py tests/test_pipeline.py tests/test_check_pipeline.py tests/test_smoke_llm.py -q
+	$(PYTEST) tests/test_guardrails.py tests/test_router.py tests/test_prompts.py tests/test_llm.py tests/test_llm_sdk.py tests/test_fallback.py tests/test_generate.py tests/test_compose.py tests/test_corpus.py tests/test_pipeline.py tests/test_check_pipeline.py tests/test_smoke_llm.py -q
 	$(PY) -m ingest.embed --check
 	$(PY) scripts/check_pipeline.py
 

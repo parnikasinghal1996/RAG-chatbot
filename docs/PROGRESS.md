@@ -7,7 +7,7 @@
 | 2 Chunking | done | `make gate-2` passed: ruff clean, 105 tests across five modules, chunker run twice with identical output | 2026-12-04 | See Phase 2 log. 105 chunks, none over the limit |
 | 3 Embedding | done | `make gate-3` passed: ruff clean, 59 tests, 105 vectors verified, 10 of 10 sanity questions found the right page | 2026-12-05 | See Phase 3 log. Retrieval findings for Phase 4 are in it |
 | 4 Retrieval | done | `make gate-4` passed: ruff clean, 395 tests, index verified, 152 golden questions: source hit@1 93/93, fact chunk in top 3 67/70, unrelated rejected 20/20 | 2026-12-05 | See Phase 4 log. `MIN_SIM` is now 0.36. Hard negatives (other fund houses, advice, PII) pass the threshold and need the Phase 5 router |
-| 5 Guardrails + Generation | built; live model not yet verified | `make gate-5` passed: ruff clean, 623 tests, index verified, 16 end-to-end checks through the real command line (no model); 98 mutations caught | 2026-12-05 | See Phase 5 log. **`make smoke-llm` still needs `api.groq.com` and a key** |
+| 5 Guardrails + Generation | built; live model not yet verified | `make gate-5` passed: ruff clean, 636 tests (1 network test skipped), index verified, 16 end-to-end checks through the real command line (no model); 98 mutations caught | 2026-12-05 | See Phase 5 log. **`api.groq.com` is reachable now, but no key was provided, so `make smoke-llm` has not run** (how to finish it: "Live model check" in the log) |
 | 6 API + UI | not started | | | |
 | 7 Eval + Hardening | not started | | | |
 
@@ -17,11 +17,11 @@
 `config/router_rules.yaml` (28 rules), `rag/prompts.py`, `rag/llm.py` (`GroqLLM`, `check_model`), `rag/fallback.py`,
 `rag/generate.py`, `rag/compose.py` with `config/links.yaml` and `config/messages.yaml`, `common/corpus.py`, `app/pipeline.py`
 (and `python -m app.pipeline`), `scripts/check_pipeline.py` (the gate's checks), `scripts/smoke_llm.py`, two new errors
-(`LLMRateLimited`, `CorpusError`), eleven test modules (`tests/fakes.py` holds the doubles), and the `make gate-5`,
+(`LLMRateLimited`, `CorpusError`), twelve test modules (`tests/fakes.py` holds the doubles), and the `make gate-5`,
 `make smoke-llm` and `make ask` targets.
 
 **Exit gate (`make gate-5`):**
-- [x] 623 tests in the gate's eleven modules (and 1471 in the full offline suite; 4 network tests skipped).
+- [x] 636 tests in the gate's twelve modules (1 network test skipped), and 1484 in the full offline suite (4 network tests skipped).
 - [x] **Three scheme questions through `python -m app.pipeline`** ("Expense ratio of HDFC Mid Cap Fund?", "ELSS lock-in period?",
       "Minimum SIP for HDFC Flexi Cap Fund?") come back as `answer`, with one source inside the allowlist, at most three sentences,
       the figure read from the loaded page, and that page's date.
@@ -35,7 +35,8 @@
       prompts, compose and pipeline. 95 were caught first time; the 3 survivors were two gaps in my tests (a trailing-slash URL,
       and text before or between closed `<think>` blocks), now covered, and one mutant that could not change behaviour (an
       unreachable loop value), removed by simplifying the code. All were re-run and are caught.
-- [ ] **Not yet verified: the live model.** `api.groq.com` is blocked in this environment and no key is set (status below).
+- [ ] **Not yet verified: the live model.** `api.groq.com` is allowed and reachable from this environment, but no key was
+      provided, so nothing has been sent to the real model (details and how to finish: "Live model check" below).
 
 **Pipeline on the real pages, no model** (these are real replies):
 
@@ -49,6 +50,36 @@
 | exit load? | clarify: "Which scheme do you mean?" | the fund house page |
 | What is exit load? | answer: the glossary entry, quoted | the Large Cap page |
 | When was HDFC Mid Cap Fund launched? | not_found: "I couldn't find the launch date of ..." | the Mid Cap page |
+
+**Live model check: not done.**
+- `api.groq.com` was blocked by this environment's network allowlist. With your approval it was added to the Default
+  environment's allowed hosts (now `huggingface.co`, `us.aws.cdn.hf.co`, `groww.in`, `api.groq.com`) and it is reachable: an
+  unauthenticated request gets HTTP 401 from Groq, which is the expected answer.
+- I then asked for the Groq key through the environment's secure form (a network secret for `api.groq.com`: the proxy adds it to
+  requests, so it is never in a file, the shell or the chat). That request was declined, so there is no key in this environment
+  and `make smoke-llm` and `python scripts/check_pipeline.py --live` have not run. I did not stand anything in for them: the 16
+  gate checks run with no model, and the tests use scripted models.
+- `tests/test_llm_sdk.py` (13 tests, now part of `make gate-5`) drives `GroqLLM` through the real `groq` SDK against a simulated
+  HTTP server. It checks what goes over the wire (path, bearer header, and the body: model, messages in order, temperature 0, 200
+  tokens, extra parameters), that a 429 is one request and an `LLMRateLimited`, that 401, 404, 400, 500, timeouts and connection
+  errors become `LLMUnavailable` carrying a status and no key or prompt, and `check_model`. It says nothing about the real model.
+- **Still unverified, all of it about the real model:**
+  1. *That `qwen/qwen3.8-27b` exists for your key.* A web search of Groq's public pages (not an authoritative list, and possibly
+     out of date) showed `qwen/qwen3.6-27b` and `qwen/qwen3-32b` and nothing named 3.8. The list for a key is
+     `GET https://api.groq.com/openai/v1/models`; `make smoke-llm` checks it first and prints the ids when the configured one is
+     missing. The model is set with `GROQ_MODEL`; I left your id as it is.
+  2. *Whether a reasoning model's thinking fits in `max_completion_tokens` 200.* If replies come back empty or cut off, set
+     `LLM_EXTRA_PARAMS` as shown in `.env.example` (reasoning effort none, reasoning hidden, 600 tokens).
+  3. *Whether first drafts pass `validate_answer`.* `make smoke-llm` prints, per question, whether the model's own wording or the
+     stored fact stood in, and fails if the model never wrote an answer that passed. The reason codes for rejected drafts are in
+     the `pipeline.request` log lines on stderr (never the question or the answer).
+  4. *Real latency* (the target is a median of 3 s or less).
+  5. *The model on off-topic questions that name a scheme* ("Recipe for HDFC Large Cap Fund"): the router and the validator are
+     the backstops, and they have only been tested against scripted models.
+- **To finish it:** either add the key as a network secret for `api.groq.com` in the cloud environment's settings (the
+  environment menu, Edit, Network secrets) and start a new session on that environment, giving `GROQ_API_KEY` any placeholder
+  value for the run (the proxy replaces the header; the client only needs a non-empty value); or, on your own machine, put the key
+  in `.env` (git-ignored). Then run `make smoke-llm` and `python scripts/check_pipeline.py --live`.
 
 **Findings:**
 - **The brief's phone pattern misses spaced numbers.** `[6-9]\d{9}` does not match "+91 98765 43210", which the brief's own test
@@ -74,6 +105,13 @@
 - **Off-topic questions that name a scheme** ("Recipe for HDFC Large Cap Fund") score 0.77 in retrieval. The router catches the
   topics it has a rule for (weather, cricket, recipes, ...); for the rest the model is told to say "I couldn't find that in my
   sources", and a model that does not is held to the validator. This layer is untested against a real model.
+- **A Phase 3 test was flaky, about 1 run in 50.** `test_verify_catches_a_vector_that_has_drifted_even_if_it_is_still_nearest`
+  changes one vector in place and expected only that chunk to be reported. After such an update Chroma's graph search sometimes
+  misses a different chunk: repeated 100 times, 2 runs also reported `hdfc-amc:fact:trustee` as not coming back first (the same
+  chunk both times). A plain build followed by verification never did that (100 of 100), nor did an update that keeps the vector
+  (80 of 80), and the real index is built without in-place updates. The test now checks what it is about (one problem for the
+  drifted chunk, and it is the similarity) and leaves the other chunks alone; a verifier that skips the similarity check still
+  fails it. It showed up once in the full suite while this phase was being wrapped up; no other test of that kind was found.
 
 ## Phase 4 log (2026-12-05)
 
@@ -579,9 +617,10 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 - **Phase 6:** call `enforce_offline()` (`common/offline.py`) before importing any Hugging Face library in the app, and set
   `HF_HUB_OFFLINE=1` in `make serve`. `/api/health` can reuse `ingest.embed.check_index`. Chroma is opened in-process.
 - **Phase 5 follow-ups** (the phase is built; every note earlier phases left for it was acted on, see its log):
-  - **The live model is unverified:** the model id `qwen/qwen3.8-27b`, whether a reasoning model's thinking leaves room in 200
-    tokens, whether a reply passes the checks first time, and the real latency. `make smoke-llm` does all of that; see the
-    status line in the Phase 5 log.
+  - **The live model is unverified** (no key was provided; `api.groq.com` itself is reachable): the model id `qwen/qwen3.8-27b`
+    (public Groq pages showed `qwen/qwen3.6-27b`, not 3.8), whether a reasoning model's thinking leaves room in 200 tokens,
+    whether a reply passes the checks first time, and the real latency. `make smoke-llm` checks all of that; "Live model check"
+    in the Phase 5 log says how to run it.
   - **Names are not grounded.** Figures are checked against the context, and a fact question must state the stored fact, but a
     how-to answer could still contain an invented name or phrase. Worth a check of capitalised words against the context if the
     live runs show it.
