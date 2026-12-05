@@ -234,3 +234,66 @@ def test_fact_constants_are_consistent():
         assert set(required) <= set(FACT_KEYS)
     assert set(REQUIRED_FACTS) == {"scheme", "amc"}
     assert "lock_in" in ELSS_EXTRA_REQUIRED
+
+
+# --- RetrievalResult invariants ---------------------------------------------------------
+
+
+def make_result(**overrides) -> RetrievalResult:
+    fields = {
+        "chunks": [RetrievedChunk(chunk=make_chunk(), score=0.72)],
+        "top_score": 0.72,
+        "confident": True,
+        "source_id": "test-fund",
+        "prep": make_prep(),
+    } | overrides
+    return RetrievalResult(**fields)
+
+
+def chunk_from(source_id: str) -> RetrievedChunk:
+    chunk = make_chunk().model_copy(
+        update={"metadata": ChunkMeta(**meta_kwargs(source_id=source_id))}
+    )
+    return RetrievedChunk(chunk=chunk, score=0.5)
+
+
+def test_missing_facts_default_to_none_missing():
+    assert make_result().missing_facts == []
+
+
+def test_a_result_may_name_the_page_it_cites_without_carrying_any_chunk():
+    result = make_result(chunks=[], top_score=0.0, confident=False, missing_facts=["launch_date"])
+    assert result.source_id == "test-fund" and result.missing_facts == ["launch_date"]
+
+
+def test_chunks_from_two_sources_are_rejected():
+    with pytest.raises(ValidationError, match="one source"):
+        make_result(chunks=[chunk_from("test-fund"), chunk_from("other-fund")])
+
+
+def test_source_id_must_be_the_source_of_the_chunks():
+    with pytest.raises(ValidationError, match="not the source of the chunks"):
+        make_result(source_id="other-fund")
+    with pytest.raises(ValidationError, match="not the source of the chunks"):
+        make_result(source_id=None)
+
+
+def test_a_confident_result_needs_evidence():
+    with pytest.raises(ValidationError, match="at least one chunk"):
+        make_result(chunks=[], top_score=0.0, confident=True)
+
+
+@pytest.mark.parametrize("key", ["lock_in", "ceo", "launch_date"])
+def test_missing_facts_accepts_every_known_fact_key(key: str):
+    assert make_result(missing_facts=[key]).missing_facts == [key]
+
+
+def test_missing_facts_rejects_made_up_keys():
+    with pytest.raises(ValidationError, match="unknown fact keys"):
+        make_result(missing_facts=["nav"])
+
+
+def test_the_glossary_prefix_matches_what_the_extractor_writes():
+    from common.models import GLOSSARY_PREFIX
+
+    assert GLOSSARY_PREFIX == "Understand terms:"  # the title format Phase 1 has always used

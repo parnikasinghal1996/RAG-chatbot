@@ -1,8 +1,10 @@
-"""Shared text helpers (used by chunking in Phase 2 and by answer validation in Phase 5)."""
+"""Shared text helpers: sentence splitting (Phase 2 chunking, Phase 5 answer validation) and
+question normalisation (Phase 4 query preparation and the alias file)."""
 
 from __future__ import annotations
 
 import re
+import unicodedata
 
 # Words that end in a period without ending the sentence ("Rs. 100", "Mr. Setalvad", "e.g. ELSS").
 _ABBREVIATIONS = frozenset(
@@ -47,3 +49,30 @@ def split_sentences(text: str) -> list[str]:
         start = match.end(3)
     sentences.append(text[start:])
     return [sentence.strip() for sentence in sentences if sentence.strip()]
+
+
+# "what's" and "whats" both mean "what is"; they must survive punctuation stripping as one phrase.
+_WHAT_IS = re.compile(r"\bwhat(?:['\u2019]s|s)\b")
+_POSSESSIVE = re.compile(r"['\u2019]s\b")  # "hdfc's expense ratio" -> "hdfc expense ratio"
+_APOSTROPHES = re.compile(r"['\u2019\u2018`\u00b4]")  # "don't" -> "dont": no stray one-letter words
+
+
+def normalize_query(text: str) -> str:
+    """Reduce a question to lowercase plain words, so alias phrases can be found in it.
+
+    Unicode is folded to its compatibility form and lowercased; ``what's`` becomes ``what is``;
+    possessives and apostrophes disappear without leaving a gap; every other character that is
+    not a letter, a digit or ``%`` becomes a space (so ``lock-in`` and ``lock in`` agree and
+    ``0.77%`` keeps its percent sign); runs of whitespace collapse. Letters of any script and
+    their combining marks are kept, so non-English text is left readable rather than mangled.
+    The result has single spaces between words and no leading or trailing space.
+    """
+    text = unicodedata.normalize("NFKC", text).lower()
+    text = _WHAT_IS.sub("what is", text)
+    text = _POSSESSIVE.sub("", text)
+    text = _APOSTROPHES.sub("", text)
+    kept = (
+        char if char.isalnum() or char == "%" or unicodedata.category(char).startswith("M") else " "
+        for char in text
+    )
+    return " ".join("".join(kept).split())

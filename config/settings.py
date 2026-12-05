@@ -46,7 +46,9 @@ class Settings(BaseSettings):
 
     # --- Retrieval ---
     top_k: int = Field(default=4, ge=1)
-    min_sim: float = Field(default=0.35, ge=0, le=1)
+    # Tuned in Phase 4 on eval/retrieval_golden.jsonl: answerable questions score 0.41 and up,
+    # unrelated ones 0.31 and below; this is the middle of that gap (docs/PROGRESS.md).
+    min_sim: float = Field(default=0.36, ge=0, le=1)
 
     # --- API ---
     max_query_chars: int = Field(default=300, ge=1)

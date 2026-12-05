@@ -6,10 +6,84 @@
 | 1 Loading | done, one manual check pending | `make gate-1` passed: ruff clean, 227 tests, `--check` OK for all five; 3 live-page tests passed | 2026-12-04 | See Phase 1 log. **You still need to spot-check the values** (table below) |
 | 2 Chunking | done | `make gate-2` passed: ruff clean, 105 tests across five modules, chunker run twice with identical output | 2026-12-04 | See Phase 2 log. 105 chunks, none over the limit |
 | 3 Embedding | done | `make gate-3` passed: ruff clean, 59 tests, 105 vectors verified, 10 of 10 sanity questions found the right page | 2026-12-05 | See Phase 3 log. Retrieval findings for Phase 4 are in it |
-| 4 Retrieval | not started | | | |
+| 4 Retrieval | done | `make gate-4` passed: ruff clean, 395 tests, index verified, 152 golden questions: source hit@1 93/93, fact chunk in top 3 67/70, unrelated rejected 20/20 | 2026-12-05 | See Phase 4 log. `MIN_SIM` is now 0.36. Hard negatives (other fund houses, advice, PII) pass the threshold and need the Phase 5 router |
 | 5 Guardrails + Generation | not started | | | Live smoke test needs api.groq.com and `GROQ_API_KEY` |
 | 6 API + UI | not started | | | |
 | 7 Eval + Hardening | not started | | | |
+
+## Phase 4 log (2026-12-05)
+
+**Built:** `rag/query_prep.py` (`prepare`, `target_source_id`), `rag/retrieve.py` (`Retriever`), `normalize_query` in
+`common/text.py`, the `schemes`, `amc` and `definitional` blocks of `config/aliases.yaml` with their loader,
+`RetrievalResult.missing_facts` (and the contract's one-page checks), `eval/retrieval_golden.jsonl` (152 hand-written
+questions), `eval/retrieval_eval.py`, `scripts/check_retrieval.py`, `scripts/tune_threshold.py`, three new test modules (and
+`tests/retrieval_builders.py`) plus additions to six existing ones (aliases, text, models, chunk, settings, repo hygiene), and the `make check-retrieval`, `make tune-threshold` and `make gate-4` targets.
+
+**Exit gate (`make gate-4`):**
+- [x] **Source hit@1: 93 of 93** (target 95%).
+- [x] **Fact chunk in the top 3: 67 of 70, 95.7%** (target 90%). The three misses are casual paraphrases (below).
+- [x] **Unrelated questions rejected: 20 of 20** (target 90%).
+- [x] **`MIN_SIM` chosen from data: 0.36** (was 0.35). Recorded in `.env.example`, `Settings` and below.
+- [x] Also gated, because they are deterministic: clarify decisions 138 of 138, missing facts reported 7 of 7, glossary entry first
+      8 of 8, answerable questions confident 101 of 101, and a FAQ section in the top 3 for 21 of 23 (91.3%, target 85%).
+- [x] 395 tests in the gate's five modules and 848 in the full offline suite (3 network tests skipped). Mutation check: 62 deliberate
+      mistakes in the retriever, query preparation, normaliser, aliases, contracts, scoring, scripts and settings were each caught (two survived the first pass, exposing gaps in the
+      evaluation tests; those were closed and re-checked).
+- [x] A warm question takes about 15 to 20 ms on this CPU (target 150 ms); the first call after loading about 60 ms. Loading
+      the model and index is about 5 s (`warm()`).
+
+**The golden set** (`eval/retrieval_golden.jsonl`): 54 scheme-fact, 16 AMC-fact, 23 FAQ, 8 glossary, 10 clarify, 7 missing-fact
+and 20 unrelated questions, plus 14 "hard negatives" that are reported and never gated. Queries only, no figures. It covers all
+four schemes and the AMC page, several wordings of each fact, "ELSS lock-in?" with no mention of HDFC, and casual wording and a
+typo, mostly with no keyword in them. Every expected fact chunk, section and missing fact is checked against `data/chunks.jsonl` by a test.
+
+**Findings:**
+- **Structure does most of the work, so ranking metrics saturate.** The page filter makes source hit@1 follow from reading the
+  question correctly, and the fact search finds a fact chunk whenever a keyword fires. The first 130 questions scored 100% on
+  everything for that reason, which proves little about embeddings. Two things gave the set teeth: casual paraphrases, mostly with no
+  keyword (found by similarity alone), and an expected section for each FAQ question.
+- **What goes in front of the question matters, and the brief's choice was not the best.** Compared through the real pipeline on
+  the 152 questions (answer chunk in the top 3, fact and FAQ questions together, out of 93):
+
+  | Embedded text | In the top 3 |
+  |---|---|
+  | full scheme name + fact labels (the brief) | 85 |
+  | short name ("HDFC Mid Cap") + fact labels (**chosen**) | 88 |
+  | fact labels only | 88 (but loses "What is the NAV of HDFC Flexi Cap Fund?") |
+
+  (A separate similarity-only probe over 93 of the questions, before the pipeline comparison, gave 81 for the full name, 85
+  for the short name, 85 for labels alone and 80 for the bare question.)
+  The full display name ends in words every chunk of the page repeats ("Direct Plan Growth", "Tax Saver Fund"); for ELSS it
+  put "tax" in front of every question and lost the tax section ("How is HDFC ELSS Tax Saver Fund taxed?" ranked fifth).
+  Fact labels are the part that helps: dropping them cost 9 of 71 questions. A question with no page gets no prefix: for "what is
+  exit load" the label made the score worse (0.373 against 0.420). **Caveat:** the recipe was chosen on this same set, and 22 of
+  its questions were written afterwards and used once to compare, so these numbers are in-sample.
+- **Searching with both texts and keeping the better score did not help** (64 against 66 of 71): the competitors' high scores
+  survive the maximum.
+- **Threshold (`python scripts/tune_threshold.py`):**
+
+  | Group | n | min | median | max |
+  |---|---|---|---|---|
+  | answerable (fact, AMC, FAQ, glossary) | 101 | 0.408 | 0.823 | 0.946 |
+  | unrelated | 20 | 0.001 | 0.121 | 0.309 |
+  | hard negatives (not gated) | 10 | 0.385 | 0.788 | 0.864 |
+
+  Any threshold from 0.325 to 0.40 keeps all 101 and rejects all 20; the tool picks the midpoint of the gap, **0.36**. It rests
+  on two extreme questions ("define exit load" 0.408 and "Who is the prime minister of India?" 0.309), so treat it as sound but
+  not tight. The glossary questions (0.41 to 0.52) are the closest to the threshold: a rewording could fall below it.
+- **The threshold cannot reject whole classes of question.** Ten of the 14 hard negatives would be answered from retrieval:
+  "Who is the CEO of SBI Mutual Fund?" returns HDFC's CEO chunk (0.77), advice and performance questions that name a scheme score
+  0.76 to 0.86, a PAN-bearing question 0.41, "How to complete KYC" 0.49. Off-topic questions that name a scheme score 0.56 to
+  0.79 with the recipe in use (0.46 to 0.88 across the variants tried; "Recipe for HDFC Large Cap Fund" 0.77), because the
+  scheme's name is close to every chunk of its page. The router and the LLM prompt have to do all of that (see the Phase 5 notes).
+- **Casual wording is the weak spot:** for 8 of the 11 casual fact questions the fact chunk is in the top 3. The misses
+  ("charge every year", "compared against", "how much money does ... hold", plus "price to earnings" for the PE section and
+  "tell me about HDFC Mutual Fund", where short fact chunks outrank the overview section) are listed on every run of
+  `make check-retrieval`.
+- **Launch dates are never found, on purpose** (Phase 1 does not store them), so "When was HDFC Mid Cap Fund launched?" returns
+  no chunk, `missing_facts=["launch_date"]` and the page to cite.
+- **Keyword table is unambiguous:** no keyword of one fact lies inside another fact's keyword (a test), so longest-first matching
+  hides nothing. "Owner" and "who owns" were added to the sponsor fact.
 
 ## Phase 3 log (2026-12-05)
 
@@ -258,6 +332,31 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 - `COLLECTION` is validated in `Settings` (3 to 500 characters from `[a-zA-Z0-9._-]`, alphanumeric at both ends), so a bad
   value fails at start-up instead of halfway through a build.
 
+## Decisions (Phase 4)
+
+- **Which page a question is about** (`target_source_id`): facts only the AMC page has (CEO, sponsor, trustee, ...) go to the AMC
+  page even if a scheme is named, since the scheme has no such fact; one named scheme means its page; the fund house alone means
+  the AMC page only when every fact asked for exists there ("AUM of HDFC Mutual Fund" yes; "expense ratio of HDFC Mutual Fund"
+  is a `no_scheme` clarify); "What is the AUM?" is a `no_scheme` clarify (a scheme's or the fund house's?).
+- **`definitional` is stricter than "a definitional phrase is present":** it needs no scheme and no fund house named, and
+  "what is the ..." / "what are the ..." does not count (that asks for a figure: "what is the exit load?" is a `no_scheme`
+  clarify, "what is exit load?" gets the glossary). "Explain", "define", "meaning", "mean" count anywhere.
+- **Facts asked for come first in the order asked**, not score order: a two-fact answer reads in the order of the question.
+- **Glossary entries are taken from the first page in the allowlist that has them** (they are the same text on every scheme
+  page), so the cited page does not change with the wording. Only the entry whose term appears in the question is promoted.
+- **`missing_facts` is only reported when a page is known;** all facts missing means no chunks and `confident=False`, with
+  `source_id` still set so Phase 5 can cite the page in a `not_found` answer.
+- **`top_score` is the best of the chunks kept**, and `confident` needs at least one chunk and `top_score >= MIN_SIM`.
+- **`warm()` checks the cheap things first** (index exists, embedding model, dimension, distance, chunk config hash) and loads
+  the model last; loading is lock-protected, and `retrieve` warms on first use, so no unchecked index is ever searched.
+- **Reading questions:** `normalize_query` lowercases, folds Unicode, turns "what's" into "what is", drops possessives and
+  apostrophes without a gap, turns every other non-letter, non-digit, non-`%` into a space (so "lock-in" is "lock in"), and keeps
+  letters and combining marks of any script. Phrases match as whole words with one plural "s" tolerated ("exit loads", "mid caps").
+  Alias phrases and keywords are normalised the same way when loaded.
+- **The `GLOSSARY_PREFIX` constant** ("Understand terms:") now lives in `common/models.py`; the Phase 1 extractor uses it, so the
+  title format and its recognition cannot drift apart.
+- **`make gate-4` runs `ingest.embed --check`** (is the existing index sound and current) rather than rebuilding it.
+
 ## Deviations from ARCHITECTURE.md and the Phase 0 brief
 
 1. **Secrets check.** The brief's gate said `git grep -i groq_api_key` should match only settings, `.env.example` and
@@ -274,6 +373,23 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
    until they were excluded and restored from the originals.
 4. **`.gitkeep` files** keep `app/static`, `data/processed`, `data/reports`, `tests/fixtures` in git.
 5. **`fetch_model.py` defaults `HF_HUB_DISABLE_XET=1`** (see Environment findings).
+
+### Phase 4 deviations from the brief
+
+1. **The embedded text uses the short page name** ("HDFC Mid Cap"), not the scheme's display name (see Findings for the evidence).
+2. **A second, fact-only search** and `missing_facts`, instead of reordering the top 8. Without it a fact chunk that scores outside
+   the top 8 (or does not exist) would be silently replaced by something nearby.
+3. **Facts first in the order asked**, where the brief keeps score order within each group.
+4. **`RetrievalResult` gained `missing_facts` and checks its own consistency** (one source, `source_id` matches, confident needs a
+   chunk). `ARCHITECTURE.md` section 4 and 5.4 are updated.
+5. **Extra routing and clarify rules** beyond the brief's: AMC-only facts, scheme-only facts asked of the fund house, and the
+   stricter `definitional`.
+6. **Plural tolerance, "what's" folding and possessive stripping** in matching; "owner" synonyms for the sponsor.
+7. **The golden file is bigger and richer** than the brief's schema (152 questions, a `category`, and optional `expect_other_facts`,
+   `expect_clarify`, `expect_missing`, `expect_section`), with extra gated checks. `eval/retrieval_eval.py` holds the logic both
+   scripts share.
+8. **`make gate-4` also runs ruff, the aliases and text tests, the evaluation tests and `ingest.embed --check`.**
+9. **Thread-safe lazy loading** and the config-hash check in `warm()` (the brief asks for the model check only).
 
 ### Phase 3 deviations from the brief
 
@@ -324,22 +440,19 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 - Phase 1: the AMC page may need fact keys beyond `FACT_KEYS`; extend the contract if so.
 - Phase 2 follow-ups: FAQ chunk prefixes repeat the scheme name (the question title already names it), costing about 12
   tokens each; harmless today. The glossary chunks are near-duplicates across the four scheme pages (only the prefix differs).
-- **Phase 4** (the retrieval findings are in the Phase 3 log):
-  - `Retriever.warm()` should call `assert_model_match` and `assert_config_match(collection, config_hash(load_aliases()))`,
-    and embed every query with `ingest.embed.embed_texts` (same function as the chunks, no prefix).
-  - The scheme filter is essential, not optional: cross-scheme margins can be under 0.01 (0.912 vs 0.903).
-  - Fact-aware ordering is needed too: the glossary chunk can outrank the fact (0.866 vs 0.863).
-  - **If a fact key is detected but the resolved scheme has no fact chunk for it, return `not_found`, not the nearest
-    neighbour.** "launch date of HDFC Mid Cap Fund" scores 0.723 against the investment-objective chunk, which is wrong.
-  - A threshold cannot reject other fund houses (0.53 to 0.55), or advice and performance questions that name a scheme
-    (0.77 to 0.86): those are the Phase 5 router's job. Unrelated questions score at most 0.20.
-  - Definitional questions ("what is exit load?") should prefer the glossary chunks and carry no scheme filter; today "What is
-    an expense ratio?" retrieves a scheme's fact chunk (0.556) instead.
-  - There is no single `MIN_SIM` for questions that name no scheme: a statement question scored 0.401, a legitimate "What is
-    exit load?" 0.440. Tune on a larger set of negatives, and consider a stricter bar when no scheme is named.
-  - Naming the scheme lifts scores from about 0.53 to above 0.8, so lead the expanded query with the scheme's display name.
-  - Chunk text starts `<scheme> | <label>:`. `aliases.yaml` already has `keywords` for every fact (lowercase, unique within
-    each block); Phase 4 adds the `schemes`, `amc` and `definitional` blocks and extends `config/aliases.py`.
+- **Phase 4 follow-ups** (the phase is done; every earlier to-do for it was handled, see its log):
+  - Casual wording is the weak spot (8 of the 11 casual fact questions reach the top 3). Options: more keyword synonyms ("charge
+    every year", "compared against"), or a small query-rewriting step. Add any such phrase to `eval/retrieval_golden.jsonl`
+    first, so the gain is measured.
+  - "Tell me about HDFC Mutual Fund" returns short fact chunks before the overview section; "price to earnings" does not reach
+    the PE/PB section.
+  - "When was HDFC Mutual Fund launched?" reads "launched" as the scheme-only launch date and asks which scheme, though the AMC
+    page has an incorporation date. A keyword can mean only one fact today (the loader enforces it).
+  - Former scheme names (for example "HDFC Top 100") are not aliases: no allowlisted page carries them. Add them if one does.
+  - `prepare` and `retrieve` do not limit the length of a question (the model truncates at 256 tokens); Phase 6's
+    `MAX_QUERY_CHARS` must.
+  - Glossary questions score 0.41 to 0.52 against `MIN_SIM` 0.36, the least headroom of any group.
+  - Re-run `make tune-threshold` after any change to chunking, the aliases, the embedded text, or a re-load of the pages.
 - **Phase 6:** call `enforce_offline()` (`common/offline.py`) before importing any Hugging Face library in the app, and set
   `HF_HUB_OFFLINE=1` in `make serve`. `/api/health` can reuse `ingest.embed.check_index`. Chroma is opened in-process.
 - **Phase 5:** the output validator must not treat benchmark names ("Total Return Index") or the tax text ("returns are
@@ -349,4 +462,16 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   (it already handles decimals, `Rs.`, `e.g.`, initials and quotes) instead of writing a second splitter. The router must
   reject other fund houses ("Expense ratio of SBI Bluechip Fund" retrieves HDFC Mid Cap's figure at 0.554) because
   retrieval will not.
+- **Phase 5 (from Phase 4):**
+  - **Retrieval does not reject** other fund houses ("Who is the CEO of SBI Mutual Fund?" returns HDFC's CEO chunk at 0.77),
+    advice and performance questions that name a scheme (0.76 to 0.86), text carrying a PAN (0.41), or off-topic questions that
+    name a scheme (0.56 to 0.79; "Recipe for HDFC Large Cap Fund" 0.77). The router must stop all of these before `retrieve`, and the LLM
+    prompt must answer "I couldn't find that in my sources." whenever the context lacks the answer.
+  - Order in the pipeline: `prepare`, then `prep.clarify` (never retrieve for a clarify), then `retrieve`. For a result with
+    `confident=False`, or `missing_facts` equal to every fact asked for, answer `not_found` and cite `source_id` (it is set even
+    when no chunk is returned). When only some facts are missing, answer what was found and say the rest was not found.
+  - `chunks` has the facts asked for first, in the order asked, so a fallback template can walk `prep.fact_keys` and read
+    `fact_value` from the matching chunk. For "what does X mean" the first chunk is the glossary entry, taken from the Large Cap
+    page, so that is the page to cite.
+  - A launch date is never stored, so those questions end in `not_found` by design.
 - `MIN_PLAUSIBLE_HTML = 20_000` (the loader's "is this a real page" floor) may need revisiting if Groww slims its pages.

@@ -1,10 +1,11 @@
-"""Shared sentence splitter: never breaks on decimals, abbreviations or initials."""
+"""Shared text helpers: the sentence splitter never breaks on decimals, abbreviations or
+initials, and query normalisation turns a question into plain lowercase words."""
 
 from __future__ import annotations
 
 import pytest
 
-from common.text import split_sentences
+from common.text import normalize_query, split_sentences
 
 
 @pytest.mark.parametrize(
@@ -73,3 +74,58 @@ def test_decimals_without_following_space_never_split():
 def test_splitting_then_rejoining_loses_nothing():
     text = "The fund is large. It is old. See Rs. 100 (e.g. SIP). Done!"
     assert " ".join(split_sentences(text)) == text
+
+
+# --- normalize_query --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Expense ratio of HDFC Mid Cap Fund?", "expense ratio of hdfc mid cap fund"),
+        ("  ELSS\tlock-in\n period  ", "elss lock in period"),  # whitespace collapses
+        ("ELSS lock-in?", "elss lock in"),
+        ("ELSS lock in?", "elss lock in"),  # the two spellings agree
+        ("ELSS lock\u2013in", "elss lock in"),  # en dash
+        ("What's the exit load?", "what is the exit load"),
+        ("WHAT\u2019S an expense ratio", "what is an expense ratio"),  # typographic apostrophe
+        ("whats exit load", "what is exit load"),
+        ("somewhat's odd", "somewhat odd"),  # only the word "what" is rewritten
+        ("HDFC's expense ratio", "hdfc expense ratio"),  # possessives vanish without a gap
+        ("don\u2019t know", "dont know"),
+        ("Is the TER 0.77%?", "is the ter 0 77%"),  # the percent sign survives
+        ("mid-cap/large-cap", "mid cap large cap"),
+        ("SIP \u20b9500 (monthly)", "sip 500 monthly"),
+        ("\uff25\uff2c\uff33\uff33", "elss"),  # full-width capitals fold to plain ones
+        ("\ufb01nd the fund", "find the fund"),  # ligature
+        ("Sec 80C", "sec 80c"),
+        ("", ""),
+        ("   \t\n ", ""),
+        ("!!! ??? ...", ""),
+    ],
+)
+def test_normalize_query(raw: str, expected: str):
+    assert normalize_query(raw) == expected
+
+
+def test_normalize_query_keeps_letters_and_marks_of_other_scripts_readable():
+    # Hindi: the vowel signs are combining marks, which must not be treated as punctuation.
+    assert normalize_query("\u092d\u093e\u0930\u0924 \u0915\u0940 \u0915\u0940\u092e\u0924?") == (
+        "\u092d\u093e\u0930\u0924 \u0915\u0940 \u0915\u0940\u092e\u0924"
+    )
+    assert normalize_query("Caf\u00e9 r\u00e9sum\u00e9") == "caf\u00e9 r\u00e9sum\u00e9"
+
+
+@pytest.mark.parametrize(
+    "raw", ["", "\x00", "\U0001f600 \U0001f4b0", "a" * 100_000, "\u0130stanbul", "\u200b\u200d"]
+)
+def test_normalize_query_never_raises_and_returns_clean_text(raw: str):
+    result = normalize_query(raw)
+    assert result == " ".join(result.split())  # no leading, trailing or doubled spaces
+    assert result == result.lower() or "\u0307" in result  # Turkish dotted I keeps its mark
+
+
+def test_normalize_query_is_idempotent():
+    for raw in ["What's the Exit-Load of HDFC's fund?", "0.77% TER", "ELSS lock-in"]:
+        once = normalize_query(raw)
+        assert normalize_query(once) == once

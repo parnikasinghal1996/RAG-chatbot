@@ -22,7 +22,7 @@ from datetime import date
 from bs4 import BeautifulSoup
 
 from common.errors import ExtractionError
-from common.models import Extractor, ProcessedDoc, Section
+from common.models import GLOSSARY_PREFIX, Extractor, ProcessedDoc, Section
 from ingest import field_map
 from ingest.denylist import denied_nodes_present, is_performance_text, keep_paragraphs
 from ingest.normalize import (
@@ -257,7 +257,7 @@ def glossary_sections(page: PageDoc) -> tuple[list[SectionWithSource], list[str]
             dropped.append(f"glossary: {text}")
         else:
             sections.append(
-                (Section(title=f"Understand terms: {text}", text=definition), "dom:h2+h5/p")
+                (Section(title=f"{GLOSSARY_PREFIX} {text}", text=definition), "dom:h2+h5/p")
             )
     return sections, dropped
 

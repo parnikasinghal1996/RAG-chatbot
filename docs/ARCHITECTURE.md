@@ -167,17 +167,20 @@ Values below are placeholders, not real figures.
 ```
 Chroma metadata must be scalar, so null values are stored as `""`.
 
-**RetrievalResult** (P4 output, in-process)
+**RetrievalResult** (P4 output, in-process; `common/models.py`)
 ```python
-@dataclass
-class RetrievalResult:
-    chunks: list[RetrievedChunk]  # all from ONE source, best first, len <= TOP_K
-    top_score: float              # cosine similarity of best chunk (1 - chroma distance)
-    confident: bool               # top_score >= MIN_SIM
-    source_id: str | None
-    scheme_ids: list[str]         # schemes detected in the query
-    fact_key: str | None          # e.g. "exit_load", detected from the query
+class RetrievalResult(Contract):
+    chunks: list[RetrievedChunk]  # all from ONE source; facts asked for first (in the order asked), then
+                                  # best first; len <= TOP_K
+    top_score: float              # best cosine similarity among the chunks (1 - chroma distance); 0.0 if none
+    confident: bool               # there are chunks and top_score >= MIN_SIM
+    source_id: str | None         # the page to cite; set even when no chunk is returned
+    prep: QueryPrep               # what prepare() understood: scheme_ids, fact_keys, definitional, clarify
+    missing_facts: list[str]      # facts asked for that the page does not hold, e.g. "launch_date"
 ```
+The contract itself rejects chunks from two sources, a `source_id` that is not the chunks' source, and a confident
+result with no chunk. When every fact asked for is missing, `chunks` is empty (so nothing nearby can pass for the answer)
+and the caller answers `not_found`, citing `source_id`.
 
 **ChatResponse** (API output)
 ```json
@@ -234,15 +237,28 @@ Section-aware, key-fact-first:
 
 ### 5.4 P4 Retrieval (`rag/query_prep.py`, `rag/retrieve.py`)
 
-1. **Query prep** (`config/aliases.yaml`, phrase matching with word boundaries):
-   - *Scheme resolver:* `large cap` -> `hdfc-large-cap`; `flexi cap`, `hdfc equity` -> `hdfc-flexi-cap`; `elss`, `tax saver`, `80c` -> `hdfc-elss`; `mid cap` -> `hdfc-mid-cap`; `hdfc mutual fund`, `amc` -> `hdfc-amc`.
-   - *Fact-key detector:* `ter` / `expense` -> `expense_ratio`; `exit load` -> `exit_load`; `sip` / `minimum` -> `min_sip`; `lock-in` -> `lock_in`; `riskometer` / `risk level` -> `riskometer`; `benchmark` -> `benchmark`.
-   - *Scheme-specific fact with no scheme named*, e.g. "exit load?": return `clarify`, listing the covered schemes.
-   - *Several schemes named*: return `clarify` asking for one scheme at a time, which keeps the single-citation rule.
-2. **Vector query:** embed the expanded query and run `collection.query(n_results=8, where=...)`. When one scheme is resolved, filter with `{"source_id": id}`. Use `$and` for multiple conditions.
-3. **Fact-aware ordering** (a rule, not a model): if `fact_key` was detected, chunks whose `fact_key` matches move first, keeping score order within each group.
-4. **Threshold:** `similarity = 1 - distance`. If the top score is below `MIN_SIM` (default 0.35, to be tuned on the golden set), `confident=False` and the caller returns `not_found`.
-5. **Single-source rule:** the top chunk fixes the source. Only chunks from that source are kept, up to `TOP_K=4`, and become both the LLM context and the citation.
+1. **Query prep** (`prepare`, a pure function; vocabulary in `config/aliases.yaml`; whole-word phrase matching on the
+   normalised question, longest phrase first, each word used once, one plural "s" tolerated):
+   - *Scheme resolver:* `large cap` -> `hdfc-large-cap`; `flexi cap`, `hdfc equity` -> `hdfc-flexi-cap`; `elss`, `tax saver`,
+     `80c` -> `hdfc-elss`; `mid cap` -> `hdfc-mid-cap`; `hdfc mutual fund`, `the amc` -> the fund house (`hdfc-amc`).
+   - *Fact-key detector:* every fact has keywords (`ter` / `expense` -> `expense_ratio`; `lock-in` -> `lock_in`; ...), read for
+     scheme facts and AMC facts together, so "assets managed by" is the AUM and not the fund manager.
+   - *Which page:* facts only the AMC page has (CEO, sponsor, trustee, ...) are looked up there even if a scheme is named; one
+     named scheme means its page; the fund house alone means the AMC page, but only for facts that page has.
+   - *Clarify:* `no_scheme` for a scheme-specific fact with no scheme named ("exit load?", "expense ratio of HDFC Mutual
+     Fund"); `multiple_schemes` when several are named. A question that only asks what a term means ("what is exit load?")
+     needs no scheme; "what is the exit load?" asks for a figure and does.
+   - *Embedded text:* the page's short name, the labels of the facts asked for, then the question (measured; see PROGRESS).
+2. **Vector query:** embed that text and run `collection.query(n_results=8, where=...)`, limited to the page when there is one.
+3. **Fact search:** when facts were asked for, a second query over only their fact chunks on that page, so the fact chunk is
+   always found when it exists. A fact with no chunk goes in `missing_facts`; if all are missing, nothing else is returned.
+4. **Ordering** (rules, not a model): facts asked for first, in the order asked; for a "what does X mean" question the
+   glossary entry for X first (from the first page that has it); everything else best first.
+5. **Threshold:** `similarity = 1 - distance`. If the best kept chunk is below `MIN_SIM` (0.36, tuned on the golden set),
+   `confident=False` and the caller returns `not_found`. The threshold rejects off-topic text; it cannot reject other fund
+   houses, advice or performance questions, or off-topic questions that name a scheme. The Phase 5 router does that.
+6. **Single-source rule:** the first chunk fixes the source. Only chunks from that source are kept, up to `TOP_K=4`, and
+   become both the LLM context and the citation.
 
 ### 5.5 P5 Generation and guardrails (`rag/`)
 

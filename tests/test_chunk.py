@@ -637,6 +637,15 @@ def test_the_hash_is_stable_and_ignores_keywords(tmp_path: Path):
     )
     assert chunking.config_hash(keywords_only) == base  # keywords steer retrieval, not chunk text
 
+    def reword_phase_4_blocks(d):
+        d["schemes"]["hdfc-mid-cap"].append("a brand new alias")
+        d["amc"].append("another name for the fund house")
+        d["definitional"].append("spell out")
+
+    phase_4 = aliases_with(tmp_path, "phase4.yaml", reword_phase_4_blocks)
+    assert phase_4.schemes != load_aliases().schemes  # the edit did change the loaded aliases
+    assert chunking.config_hash(phase_4) == base  # so a retrieval-only edit never forces a rebuild
+
 
 def test_the_hash_changes_with_anything_that_shapes_chunk_text(tmp_path: Path, monkeypatch):
     base = chunking.config_hash(load_aliases())

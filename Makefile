@@ -11,7 +11,7 @@ NOT_IMPL = echo "not implemented yet (phase $(1))"; exit 1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup check-env load discover chunk embed ingest check-retrieval serve eval smoke-llm refresh \
+.PHONY: help setup check-env load discover chunk embed ingest check-retrieval tune-threshold serve eval smoke-llm refresh \
 	test test-network lint gate-0 gate-1 gate-2 gate-3 gate-4 gate-5 gate-6 gate-7
 
 help: ## Show targets
@@ -42,8 +42,11 @@ sanity: ## Phase 3: ten fixed queries against the index (informational)
 
 ingest: load chunk embed ## Phases 1-3 in order
 
-check-retrieval: ## Phase 4: retrieval golden check
-	@$(call NOT_IMPL,4)
+check-retrieval: ## Phase 4: run the golden questions through prepare + retrieve against the targets
+	$(PY) scripts/check_retrieval.py
+
+tune-threshold: ## Phase 4: score distributions and a suggested MIN_SIM (EMBED=normalized|raw to compare)
+	$(PY) scripts/tune_threshold.py $(if $(EMBED),--embed $(EMBED),)
 
 serve: ## Phase 6: run the API and UI
 	@$(call NOT_IMPL,6)
@@ -89,8 +92,11 @@ gate-3: ## Phase 3 exit gate: rebuild and verify the index, then ask the ten san
 	$(PY) -m ingest.embed --check
 	$(PY) scripts/sanity_retrieval.py
 
-gate-4:
-	@$(call NOT_IMPL,4)
+gate-4: ## Phase 4 exit gate: the existing index is sound, tests pass, the golden targets are met
+	$(RUFF) check .
+	$(PYTEST) tests/test_text.py tests/test_aliases.py tests/test_query_prep.py tests/test_retrieve.py tests/test_retrieval_eval.py -q
+	$(PY) -m ingest.embed --check
+	$(PY) scripts/check_retrieval.py
 
 gate-5:
 	@$(call NOT_IMPL,5)

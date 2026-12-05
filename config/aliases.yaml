@@ -1,9 +1,13 @@
 # Fact labels and vocabulary.
 #
 # Phase 2 (chunking) reads `label` and `synonyms`: they appear in the text of each fact chunk, so
-# changing them changes the chunks (and the chunk_cfg_hash). Phase 4 (retrieval) reads `keywords`
-# to recognise which fact a question asks about; keywords do NOT affect chunk text.
-# Keywords are lowercase. Phase 4 adds the `schemes`, `amc` and `definitional` blocks below.
+# changing them changes the chunks (and the chunk_cfg_hash). Phase 4 (retrieval) reads everything
+# else: `keywords` and the `schemes`, `amc` and `definitional` blocks below. None of those affect
+# chunk text, so editing them never invalidates the index.
+#
+# Phase 4 matches phrases against the normalised question: lowercase, punctuation removed,
+# hyphens read as spaces, whole words only, longest phrase first. Phrases here are normalised the
+# same way when the file is loaded, so write them naturally ("what's", "lock-in").
 
 # Facts on scheme pages. Keys must be in common.models.FACT_KEYS.
 facts:
@@ -25,7 +29,7 @@ facts:
 amc_facts:
   aum:                      {label: "Total AUM (as of end of last quarter)", synonyms: ["assets under management", "total assets managed"], keywords: ["aum", "total aum", "assets under management", "assets managed"]}
   incorporation_date:       {label: "AMC incorporation date", synonyms: ["date of incorporation", "established"], keywords: ["incorporation", "incorporated", "established", "founded"]}
-  sponsor:                  {label: "Sponsor name", synonyms: ["sponsors"], keywords: ["sponsor", "sponsors", "promoter"]}
+  sponsor:                  {label: "Sponsor name", synonyms: ["sponsors"], keywords: ["sponsor", "sponsors", "promoter", "owner", "owned by", "who owns"]}
   trustee:                  {label: "Trustee organisation", synonyms: ["trustee company"], keywords: ["trustee", "trustees", "trustee company"]}
   managing_director:        {label: "Managing director (MD)", synonyms: ["MD"], keywords: ["managing director", "md"]}
   ceo:                      {label: "CEO", synonyms: ["chief executive officer"], keywords: ["ceo", "chief executive"]}
@@ -33,3 +37,18 @@ amc_facts:
   compliance_officer:       {label: "Compliance officer", synonyms: [], keywords: ["compliance officer"]}
   investor_service_officer: {label: "Investor service officer", synonyms: ["investor relations officer"], keywords: ["investor service officer", "service officer"]}
   address:                  {label: "Address", synonyms: ["office address", "registered office"], keywords: ["address", "office address", "head office", "registered office"]}
+
+# Phrases that name each scheme. Keys are source ids (ingest/sources.py); a phrase may belong to
+# one scheme only. A question naming none of them is treated as not naming a scheme.
+schemes:
+  hdfc-large-cap: ["large cap", "largecap", "hdfc large cap"]
+  hdfc-flexi-cap: ["flexi cap", "flexicap", "hdfc equity", "hdfc equity fund"]
+  hdfc-elss:      ["elss", "tax saver", "taxsaver", "tax saving", "80c"]
+  hdfc-mid-cap:   ["mid cap", "midcap", "hdfc mid cap"]
+
+# Phrases that name the fund house itself (the AMC overview page).
+amc: ["hdfc mutual fund", "hdfc mutual funds", "hdfc mf", "hdfc amc", "hdfc asset management", "hdfc fund house", "the amc"]
+
+# Phrases that ask what a term means. They only count when the question names no scheme or fund
+# house, and "what is the ..." does not count: that asks for a figure, not a meaning.
+definitional: ["what is", "what are", "what's", "define", "definition", "meaning", "mean", "means", "explain", "stand for", "stands for"]

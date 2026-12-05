@@ -76,6 +76,7 @@ def test_local_and_build_artifacts_are_git_ignored(path: str):
         "data/reports/load.json",
         "data/reports/chunks.json",
         "tests/fixtures/chunks_golden.jsonl",
+        "eval/retrieval_golden.jsonl",
     ],
 )
 def test_committed_data_is_not_ignored(path: str):

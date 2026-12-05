@@ -37,7 +37,7 @@ def test_defaults():
     assert s.chroma_path == PROJECT_ROOT / "data" / "chroma"
     assert s.collection == "hdfc_mf_faq"
     assert s.top_k == 4
-    assert s.min_sim == 0.35
+    assert s.min_sim == 0.36
     assert s.max_query_chars == 300
     assert s.rate_limit_per_min == 20
     assert s.debug is False
