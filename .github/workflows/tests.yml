@@ -1,0 +1,114 @@
+# Continuous integration (Phase 9): the test suite on every push and pull request.
+#
+# It does what a new developer does (README, "Quick start") and what `make gate-7` / `make gate-8`
+# check, from a clean checkout: nothing git-ignored is present, so the embedding model, the serving
+# model and the Chroma index are fetched or built here from the committed files. No secrets are used
+# and none are needed: the model path is tested against simulated servers, never the real Groq.
+#
+# Left out on purpose: the live checks (Groq, Vercel). They need keys and a deployment; see the README.
+# The committed serving index is still checked, by the suite, against the Chroma index built here
+# (tests/test_export_serving.py): a chunk, alias or model change that was not exported fails the run.
+#
+# A failing run does not stop Vercel deploying a push to main. To make it stop one, protect `main`
+# in GitHub (Settings, Branches) and require the three checks named below.
+
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            requirements-build.txt
+            requirements-dev.txt
+            requirements-playwright.txt
+
+      # CPU-only torch goes first: the default Linux wheel brings several GB of GPU libraries
+      - name: Install the libraries
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "$(grep -E '^torch==' requirements-build.txt | sed 's/[[:space:]].*//')" --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements-build.txt -r requirements-dev.txt
+
+      - name: Cache the models
+        uses: actions/cache@v5
+        with:
+          path: |
+            models
+            serving/model
+          key: models-${{ hashFiles('scripts/fetch_model.py', 'serving/assets.json') }}
+
+      - name: Fetch the embedding model and the serving model
+        run: |
+          python scripts/fetch_model.py
+          python scripts/fetch_serving_assets.py
+
+      - name: Build the Chroma index from the committed chunks
+        run: python -m ingest.embed
+
+      - name: Lint
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
+
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: Install the browser (Python 3.12 only)
+        if: matrix.python == '3.12'
+        run: |
+          python -m pip install -r requirements-playwright.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Browser tests (Python 3.12 only)
+        if: matrix.python == '3.12'
+        run: python -m pytest tests/e2e -q -m e2e
+
+  serving-path:
+    name: serving path (clean Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Cache the serving model
+        uses: actions/cache@v5
+        with:
+          path: serving/model
+          key: serving-model-${{ hashFiles('serving/assets.json') }}
+
+      - name: Fetch the serving model
+        run: python scripts/fetch_serving_assets.py
+
+      # Builds a venv from requirements.txt alone (what Vercel installs), starts api/index.py in it and
+      # checks: no build library installed or imported, the bundle size, the answers, the visitor header.
+      - name: Run the serving app the way Vercel will
+        run: python scripts/check_slim_runtime.py --python python

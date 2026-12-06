@@ -335,6 +335,24 @@ To refresh the data for Vercel, run `make refresh` here (it needs torch and grow
 changed (`data/processed`, `data/chunks.jsonl`, `serving/index`, and the golden set and report if they
 moved) and push: Vercel builds from the repository.
 
+## Continuous integration
+
+`.github/workflows/tests.yml` runs on every push and pull request (and by hand, from GitHub's Actions
+tab). From a clean checkout it installs the libraries (CPU-only torch), fetches the embedding model and
+the serving model, builds the Chroma index from the committed chunks, lints, runs the whole suite on
+Python 3.11 and 3.12, runs the browser tests (on 3.12), and, in a second job, runs the serving app in a
+clean Python 3.12 environment the way Vercel will (the check `make gate-8` runs). It needs no secrets
+and never calls Groq. The three checks are named `tests (Python 3.11)`, `tests (Python 3.12)` and
+`serving path (clean Python 3.12)`.
+
+It does not stop a deployment: Vercel builds every push to `main` whether or not the checks pass. To
+make a failure stop one, protect `main` (GitHub, Settings, Branches, Add rule: require a pull request
+and require the three checks above); a change then reaches `main` only through a pull request that
+passed, and Vercel builds it after the merge. The suite also checks that the committed
+`serving/index` is what the index built there gives (`scripts/export_serving.py --check`: the rows and
+settings equal, the vectors equal to float rounding, the build time ignored), so a chunk, alias or model
+change that was not exported with `make export` fails the run.
+
 ## Known limitations
 
 - The data is a **snapshot**: "last updated" is the day the pages were loaded, and a note appears beside
@@ -379,6 +397,7 @@ config/     settings, aliases, router rules, link and message copy
 eval/       the golden sets, the evaluation harness and its committed report, the demo script as data
 scripts/    the gate checks, the smoke test, tuning, the golden-set builder
 tests/      offline tests; tests/e2e drives a browser
+.github/     workflows/tests.yml: the tests on every push and pull request
 docs/       PRD, architecture, the phase briefs, the progress log, screenshots
 vercel.json, .vercelignore, .python-version      the Vercel project
 requirements.txt (what Vercel installs), requirements-build.txt (everything else)
