@@ -267,7 +267,7 @@ retrieval check give identical numbers on both.
 
 **Steps**
 
-1. Push the repository to GitHub, GitLab or Bitbucket (it has no remote yet).
+1. Push the repository to GitHub, GitLab or Bitbucket.
 2. In Vercel, add a project from it and leave the settings alone: `vercel.json` sets the framework to
    Other, the function (`/api/*` goes to `api/index.py`, 60 s at most) and the build command
    `python3 scripts/fetch_serving_assets.py`, which downloads the 90 MB model from huggingface.co and
@@ -315,10 +315,10 @@ the same five security headers; an answer takes about 150 ms warm (round trip fr
 first request after a deploy took 2.0 to 2.2 s; `x-vercel-forwarded-for` identifies one visitor (over
 one connection 20 questions were answered and the 21st was turned away with a 429 and a
 `retry-after`); and the page, the refusals, the personal-data block, the 413 and the 404 behave as
-they do locally. **Not verified:** Groq from Vercel (the deployment runs with `ALLOW_NO_LLM=true`), a
-deployment started by a Git push (the first was uploaded with Vercel's API from a clean copy of the
-commit), and the cold start after a long idle. A failure is loud, with the reason in the build or
-function log:
+they do locally. A push to `main` then started a deployment on its own (Vercel cloned the commit, ran
+the build command and published it in about 20 s) with the same results. **Not verified:** Groq from
+Vercel (the deployment runs with `ALLOW_NO_LLM=true`) and the cold start after a long idle. A failure
+is loud, with the reason in the build or function log:
 
 | Symptom | Likely cause |
 |---|---|
