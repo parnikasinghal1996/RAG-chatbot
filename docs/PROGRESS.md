@@ -11,7 +11,7 @@
 | 6 API + UI | done; live model still unverified | `make gate-6` passed: ruff clean, 340 unit tests, index verified, 11 of 11 demo prompts through the API, 74 browser tests; 110 mutations caught | 2026-12-05 | See Phase 6 log. `make serve` (or `NO_LLM=1 make serve` without a key) runs the page; the README has the quick start |
 | 7 Eval + Hardening | done; live model still unverified, golden set not yet reviewed by a person | `make gate-7` passed: ruff clean, 2365 tests (4 network tests skipped), index verified, golden set current, evaluation on 48 questions with every target met (stored facts, no model), privacy audit clean, 80 browser tests; 142 mutations planted, all now caught or shown equivalent | 2026-12-05 | See Phase 7 log. `eval/report.md` is the committed report; `v0.1.0` is tagged locally. **Yours to do:** the live model check, a review of `eval/golden.jsonl`, the Phase 1 spot-check, and pushing to a remote *(done in Phase 9)* |
 | 8 Vercel-ready serving | built and checked here, not deployed; live model still unverified | `make gate-8` passed: ruff clean, 2525 tests on Python 3.11 and the same 2525 on 3.12 (4 network tests skipped), a clean Python 3.12 environment built from `requirements.txt` runs the app (14 checks, a 259 MB bundle against Vercel's 500 MB limit, about 215 MB of memory), the serving path gives the same chunks, scores and replies as the built one on 199 questions, the evaluation on 48 questions meets every target (stored facts, no model), 80 browser tests on both backends; 74 mutations planted, all caught | 2026-12-05 | See Phase 8 log. **Not run on Vercel** (no login here, and vercel.com is not reachable from this session): "After the first deploy" in the README is the checklist. **Yours to do:** push to a Git host, import it in Vercel, set `ALLOW_NO_LLM=true` (or a key and a model), add the firewall rule |
-| 9 Live on Vercel | live on Vercel (stored facts, no model), deployed from GitHub by a push to `main`; live model still unverified | The first build was refused (a 225 MB limit, not the 500 MB assumed); with the project variable `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` the deployment is READY and passed the checks run from outside: health, the page and its security headers, the three examples, a fact answered with one source and the date, advice, performance and personal data refused or blocked, 413/404/422, a per-visitor 429 at the 21st question and a firewall rule that takes over at the 31st; a cold request takes 2.0 to 2.2 s, a warm one about 150 ms | 2026-12-05 | See Phase 9 log. **Yours to do:** create the `v0.1.0` release on GitHub for commit `9155ed3` (the session's git proxy takes only branch pushes) |
+| 9 Live on Vercel | live on Vercel (stored facts, no model), deployed from GitHub by a push to `main`; live model still unverified | The first build was refused (a 225 MB limit, not the 500 MB assumed); with the project variable `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` the deployment is READY and passed the checks run from outside: health, the page and its security headers, the three examples, a fact answered with one source and the date, advice, performance and personal data refused or blocked, 413/404/422, a per-visitor 429 at the 21st question and a firewall rule that takes over at the 31st; a cold request takes 2.0 to 2.2 s, a warm one about 150 ms; GitHub Actions' first run passed (2547 tests on Python 3.11 and on 3.12, the 80 browser tests, the serving app in a clean Python 3.12) in under 5 minutes | 2026-12-05 | See Phase 9 log. **Yours to do:** create the `v0.1.0` release on GitHub for commit `9155ed3` (the session's git proxy takes only branch pushes) |
 
 ## Phase 9 log (2026-12-05)
 
@@ -34,6 +34,10 @@ push to `main` deploys). Not done:** the `v0.1.0` tag.
 - *The documents* now say what the deployment showed: the README (the size limit, the variable, the first-deploy results, the troubleshooting
   rows, the firewall values), ARCHITECTURE 5.7, 11 and 12, the comments in `scripts/check_slim_runtime.py`, `.gitignore` (`.vercel/`), and two
   layout tests.
+- *Continuous integration* (the user asked for it): `.github/workflows/tests.yml` runs on every push and pull request, from a clean checkout
+  (CPU-only torch; the models fetched; the Chroma index built from the committed chunks): lint and the whole suite on Python 3.11 and 3.12,
+  the browser tests on 3.12, and the serving app in a clean Python 3.12 as a second job. `tests/test_ci_workflow.py` reads the workflow.
+  Building it needed one change to Phase 8's `scripts/export_serving.py --check` (the first finding below).
 
 **Exit checks** (from outside, against the project's public address; the first request after a deploy includes the function's start):
 - [x] **The build runs on Vercel:** `python3 scripts/fetch_serving_assets.py` ran in Vercel's image (its `python3` is 3.9) and fetched the model
@@ -56,6 +60,10 @@ push to `main` deploys). Not done:** the `v0.1.0` tag.
       production deployment on its own (source Git: cloned, built from the project's saved variables with the large-function message, the
       model fetched with its SHA-256 checked, READY in 21 s) and took over the public address. The same 36 checks and the browser run
       passed on it.
+- [x] **The tests run on every push and pull request:** the first run of the workflow (on the commit that added it) passed in 4 min 33 s.
+      `tests (Python 3.11)`: 2547 passed and the 4 network tests skipped (the job's log shows it), lint clean, the Chroma index built (105
+      chunks found themselves first). `tests (Python 3.12)`: the same, then the 80 browser tests passed. `serving path (clean Python 3.12)`:
+      "OK: 14 checks passed", with the same 259 MB bundle as here. The same push deployed to Vercel on its own.
 - [ ] **Not done:** the `v0.1.0` tag is not on GitHub (the session's git proxy refused a push with a tag in it: "push contains a ref
       outside refs/heads/*; only branch updates are permitted").
 - [ ] **Not verified:** Groq from Vercel; the cold start after a long idle.
@@ -75,6 +83,15 @@ push to `main` deploys). Not done:** the `v0.1.0` tag.
   alias answered with a redirect to a Vercel login.
 - **A refused build costs 11 s,** which made the size limit cheap to explore: the build machine's own `du` (run from the build command) showed the
   two copies of the packages.
+- **A simulation of CI in a fresh clone found a failure before CI did.** Running the setup steps and the whole suite in a clone with none of
+  the git-ignored files gave 2526 passed and 1 failed: `export_serving.py --check` compared bytes, and the `index.json` it compares holds the
+  Chroma index's build time, so it could never pass against an index built anew (nor, on another machine, against vectors that differ in the
+  last bit of a float32). It compares content now (rows and settings equal, vectors to 1e-5, the build time and the files' hashes ignored),
+  with seven tests and a mutation check: 12 mistakes planted, 11 caught, the twelfth equivalent (the fresh `index.json` is always valid JSON,
+  so what an unreadable one compares equal to cannot matter).
+- **The test that reads the workflow found its first bug at once:** a colon and a space in a step name made the file invalid YAML, which
+  GitHub would have reported only after a push.
+- **CPU-only torch keeps the install short** (the default wheel brings several GB of GPU libraries): a whole run took 4 min 33 s.
 
 ## Phase 8 log (2026-12-05)
 
@@ -841,6 +858,19 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   into `main` (no force-push; the merge keeps this project's `README.md`, and its tree is exactly `phase-9-vercel-live`), and `main` and the
   phase branches were pushed before the Vercel project is linked to the repository, so that the pushes do not start a build for each earlier
   branch. The `v0.1.0` tag could not go with them (the session's git proxy takes only branch updates).
+- **CI reports; it does not gate.** Vercel builds every push to `main` whether or not the checks pass, and protecting `main` (a pull request
+  and the three checks required) is a setting for the repository's owner, so the workflow flags a failure and the README says how to make
+  it block.
+- **The workflow does what a new developer does,** not what the sandbox happened to have: CPU-only torch, the models fetched, the index built
+  from the committed chunks. It needs no secrets and never calls Groq, so a pull request's code can see no key.
+- **Python 3.11 and 3.12, the browser tests on 3.12 only, the serving path in its own job.** 3.12 is what Vercel runs and 3.11 is what
+  `make setup` prefers; the 80 browser tests are not worth running twice; the serving path needs none of the build libraries, so its job
+  installs none of them and takes 22 s.
+- **The serving-index check compares content.** The files hold facts about the build (its time, hashes of files that may differ in a rounding
+  bit), and a check that compares bytes can only pass against the very index it was exported from. Rows and settings must be equal; vectors
+  must agree to 1e-5 (float rounding between machines is about 1e-7); the build time is ignored.
+- **Actions are pinned to a major version** (checkout v5, setup-python v6, cache v5: the tags were listed and exist), not to a commit, since
+  the workflow holds no secret and has read-only access.
 
 ## Decisions (Phase 8)
 
@@ -1041,6 +1071,8 @@ The brief was the one-line request "connect my GitHub and Vercel and make it liv
    variables are what the build needed.
 4. **The session's allowed hosts were extended** by the project's two addresses; they stay on the user's Default environment for later sessions.
 5. **The Phase 8 documents were corrected** (the 500 MB claim); the corrections are on a new branch, `phase-9-vercel-live`.
+6. **A GitHub Actions workflow was added** on the user's yes (it was not in the original request), and it changed Phase 8 code:
+   `scripts/export_serving.py --check` compares content instead of bytes, with its tests. Nothing else in the application changed.
 
 ### Phase 8 deviations from the brief
 
@@ -1289,11 +1321,12 @@ connecting and deploying left to you). What differs from that, or goes beyond it
   - **Vercel's Python versions move** (the documentation I read lists 3.12 as the default and offers 3.13 and 3.14): `.python-version`
     pins 3.12, to be revisited when Vercel retires it.
 - **Phase 9 follow-ups** (the site is live; these are what is open):
-  - **A push now deploys, and nothing stands in front of it.** Every push to `main` builds a production deployment (about 20 s) and every
-    other branch a preview, which Vercel's Deployment Protection keeps behind a Vercel login. No test run gates it: a bad commit to `main` is
-    live until it is rolled back (Vercel's Instant Rollback, or a revert). A GitHub Action that runs the test suite on pull requests, and a
-    branch rule that requires it, would close that; and after a change to the function, the build command or `vercel.json`, run the
-    README's "After the first deploy" checks.
+  - **A push deploys, and the tests report but do not block.** Every push to `main` builds a production deployment (about 20 s) and every
+    other branch a preview (behind a Vercel login); GitHub Actions runs the tests on every push and pull request (under 5 minutes), but
+    Vercel does not wait for them: a bad commit to `main` is live until it is rolled back (Vercel's Instant Rollback, or a revert). To make a
+    failure stop it, protect `main` in GitHub (Settings, Branches: require a pull request and the three checks, `tests (Python 3.11)`,
+    `tests (Python 3.12)` and `serving path (clean Python 3.12)`); that is for the repository's owner. After a change to the function, the
+    build command or `vercel.json`, also run the README's "After the first deploy" checks.
   - **The `v0.1.0` tag** is not on GitHub: the session's git proxy takes only branch updates. Push it from a clone that has it
     (`git push <remote> v0.1.0`; the tag is in the bundle that was handed over), or create a release on GitHub for commit `9155ed3`.
   - **The Vercel token** was entered for this session's environment and is used by every session on it: revoke it in Vercel (Account

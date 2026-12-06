@@ -342,7 +342,7 @@ tab). From a clean checkout it installs the libraries (CPU-only torch), fetches 
 the serving model, builds the Chroma index from the committed chunks, lints, runs the whole suite on
 Python 3.11 and 3.12, runs the browser tests (on 3.12), and, in a second job, runs the serving app in a
 clean Python 3.12 environment the way Vercel will (the check `make gate-8` runs). It needs no secrets
-and never calls Groq. The three checks are named `tests (Python 3.11)`, `tests (Python 3.12)` and
+and never calls Groq. A run takes under five minutes. The three checks are named `tests (Python 3.11)`, `tests (Python 3.12)` and
 `serving path (clean Python 3.12)`.
 
 It does not stop a deployment: Vercel builds every push to `main` whether or not the checks pass. To
