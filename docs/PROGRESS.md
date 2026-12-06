@@ -11,12 +11,13 @@
 | 6 API + UI | done; live model still unverified | `make gate-6` passed: ruff clean, 340 unit tests, index verified, 11 of 11 demo prompts through the API, 74 browser tests; 110 mutations caught | 2026-12-05 | See Phase 6 log. `make serve` (or `NO_LLM=1 make serve` without a key) runs the page; the README has the quick start |
 | 7 Eval + Hardening | done; live model still unverified, golden set not yet reviewed by a person | `make gate-7` passed: ruff clean, 2365 tests (4 network tests skipped), index verified, golden set current, evaluation on 48 questions with every target met (stored facts, no model), privacy audit clean, 80 browser tests; 142 mutations planted, all now caught or shown equivalent | 2026-12-05 | See Phase 7 log. `eval/report.md` is the committed report; `v0.1.0` is tagged locally. **Yours to do:** the live model check, a review of `eval/golden.jsonl`, the Phase 1 spot-check, and pushing to a remote |
 | 8 Vercel-ready serving | built and checked here, not deployed; live model still unverified | `make gate-8` passed: ruff clean, 2525 tests on Python 3.11 and the same 2525 on 3.12 (4 network tests skipped), a clean Python 3.12 environment built from `requirements.txt` runs the app (14 checks, a 259 MB bundle against Vercel's 500 MB limit, about 215 MB of memory), the serving path gives the same chunks, scores and replies as the built one on 199 questions, the evaluation on 48 questions meets every target (stored facts, no model), 80 browser tests on both backends; 74 mutations planted, all caught | 2026-12-05 | See Phase 8 log. **Not run on Vercel** (no login here, and vercel.com is not reachable from this session): "After the first deploy" in the README is the checklist. **Yours to do:** push to a Git host, import it in Vercel, set `ALLOW_NO_LLM=true` (or a key and a model), add the firewall rule |
-| 9 Live on Vercel | live on Vercel (stored facts, no model); not on GitHub yet; live model still unverified | The first build was refused (a 225 MB limit, not the 500 MB assumed); with the project variable `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` the deployment is READY and passed the checks run from outside: health, the page and its security headers, the three examples, a fact answered with one source and the date, advice, performance and personal data refused or blocked, 413/404/422, a per-visitor 429 at the 21st question and a firewall rule that takes over at the 31st; a cold request takes 2.0 to 2.2 s, a warm one about 150 ms | 2026-12-05 | See Phase 9 log. **GitHub:** this session has no push access to the repository you named (`push_denied`): connect GitHub for the account that owns it and install the Claude GitHub App on it, then the branches and tag can be pushed and the Vercel project connected |
+| 9 Live on Vercel | live on Vercel (stored facts, no model); `main` and the phase branches are on GitHub; not yet deployed from Git; live model still unverified | The first build was refused (a 225 MB limit, not the 500 MB assumed); with the project variable `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` the deployment is READY and passed the checks run from outside: health, the page and its security headers, the three examples, a fact answered with one source and the date, advice, performance and personal data refused or blocked, 413/404/422, a per-visitor 429 at the 21st question and a firewall rule that takes over at the 31st; a cold request takes 2.0 to 2.2 s, a warm one about 150 ms | 2026-12-05 | See Phase 9 log. **Yours to do:** install the Vercel GitHub App (github.com/apps/vercel) on the account that owns the repository so that the Vercel project can be linked to it, and push the `v0.1.0` tag (the session's git proxy takes only branch pushes) |
 
 ## Phase 9 log (2026-12-05)
 
 Asked for: "connect my GitHub and Vercel and make it live". **Done for Vercel: the app is live, answering from the stored facts (no model).
-Not done for GitHub:** this session cannot push to the repository the user named.
+Done for GitHub: `main` and the phase branches are pushed to the repository the user named. Not done:** linking the Vercel project to
+it (the Vercel GitHub App is not installed yet) and the `v0.1.0` tag.
 
 **Done:**
 - *Vercel was connected with an API token* that the user entered in the session's secure form. The session's network proxy holds it and adds
@@ -47,7 +48,12 @@ Not done for GitHub:** this session cannot push to the repository the user named
 - [x] **Visitors are counted by Vercel's header:** over one connection the 21st question in a minute is turned away with 429 and `retry-after`;
       with the firewall rule the 31st is turned away by the firewall (403, `x-vercel-mitigated: deny`), and the page shows its network notice.
 - [x] **A build from the project's saved variables works** (the path a Git push takes): the last deployment passed no variable with its request.
-- [ ] **Not done: GitHub** (the first deviation below; the parking lot says what to do).
+- [x] **GitHub:** the user connected GitHub to the session, which then pushed `main` (the Phase 9 commits, with the repository's one-line
+      initial commit kept as an ancestor by a merge: a fast-forward, nothing overwritten) and the ten phase branches; GitHub's `main` equals
+      the local one.
+- [ ] **Not done:** the Vercel project is not linked to the repository (Vercel answers "you need to install the GitHub integration first":
+      its GitHub App is not installed on the account), and the `v0.1.0` tag is not on GitHub (the session's git proxy refused a push with a
+      tag in it: "push contains a ref outside refs/heads/*; only branch updates are permitted").
 - [ ] **Not verified:** Groq from Vercel; a deployment started by a Git push; the cold start after a long idle.
 
 **Findings:**
@@ -827,9 +833,10 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
   firewall only catches what the per-instance count misses.
 - **Nothing that identifies the account is written to the repository,** because it is going to a public GitHub repository: no addresses, team
   or project ids or token (the session never sees the token). The README says "the project's own `*.vercel.app` address".
-- **The repository the user named is not overwritten.** It holds GitHub's one-line README in one commit on `main`. The plan is to merge that
-  commit into `main` (no force-push), push `main`, the phase branches and the `v0.1.0` tag, and only then connect the Vercel project to the
-  repository, so that the pushes do not start a build for each earlier branch.
+- **The repository the user named is not overwritten.** It held GitHub's one-line README in one commit on `main`. That commit was merged
+  into `main` (no force-push; the merge keeps this project's `README.md`, and its tree is exactly `phase-9-vercel-live`), and `main` and the
+  phase branches were pushed before the Vercel project is linked to the repository, so that the pushes do not start a build for each earlier
+  branch. The `v0.1.0` tag could not go with them (the session's git proxy takes only branch updates).
 
 ## Decisions (Phase 8)
 
@@ -1018,12 +1025,13 @@ Dhruv Muchhal, AUM ₹1,00,687.07 Cr. AMC: AUM ₹9,33,671.14 Cr, incorporated 1
 
 The brief was the one-line request "connect my GitHub and Vercel and make it live"; this lists where the result differs from it.
 
-1. **GitHub is not connected.** The session's GitHub identity has no push access to the repository the user named (`check_repo_access`:
-   `push_denied`, an identity gate; anonymous reads work because the repository is public), the `gh` login in the container is invalid, and
-   the credential form is not the route for GitHub. The user has to connect GitHub for the account that owns the repository and install the
-   Claude GitHub App on it (claude.ai/connect-github); then `add_repo` with push access should work in this session.
-2. **Vercel is not connected to a repository either,** so the deployment came from an upload; the first push will be the first deployment
-   started by Git.
+1. **GitHub was connected by the user part-way through.** At first the session's GitHub identity had no push access to the repository the
+   user named (`check_repo_access`: `push_denied`, an identity gate; anonymous reads work because the repository is public), and the `gh`
+   login in the container is invalid; the user then connected GitHub at claude.ai/connect-github and installed the Claude GitHub App, after
+   which `add_repo` with push access worked. `main` and the phase branches were pushed; the `v0.1.0` tag could not be: the session's git
+   proxy accepts only branch updates and refused the whole push until the tag was left out.
+2. **Vercel is not linked to the repository,** so the deployment still came from an upload: linking answers that the Vercel GitHub App must
+   be installed first (a step for the repository's owner), and the first deployment started by Git is still to come.
 3. **A firewall rule and two project variables were added to the account's project,** beyond "make it live": the rule is README step 4, the
    variables are what the build needed.
 4. **The session's allowed hosts were extended** by the project's two addresses; they stay on the user's Default environment for later sessions.
@@ -1181,11 +1189,9 @@ connecting and deploying left to you). What differs from that, or goes beyond it
 
 ## Parking lot
 
-- **This repository has no git remote** (`git remote` prints nothing), so the ten phase branches and the tag `v0.1.0` exist only
-  in the container this session runs in. Cloud containers are reclaimed after a period of inactivity, and a new session starts
-  without this code. Push the branches (one per phase, `phase-0-scaffold` to `phase-9-vercel-live`) and the tag to a repository
-  you own before relying on them (the live site does not depend on it, but its source does; see the Phase 9 follow-ups).
-  Nothing has been pushed anywhere.
+- **The code is on GitHub** (`main`, with the whole history, and the ten phase branches) in the repository the user named; the container's
+  remote is called `github`. The tag `v0.1.0` is not there (see the Phase 9 follow-ups). The container itself is reclaimed after a period of
+  inactivity, so work done after the last push is lost with it.
 - `LLM_ROUTER` exists in settings but is not implemented in v0.1 (documented in `.env.example`).
 - Add warning and error log levels when a phase needs them.
 - `docs/` holds copies of `PRD.md`, `ARCHITECTURE.md` and `implementation/`; the originals remain in `/home/user`.
@@ -1278,11 +1284,11 @@ connecting and deploying left to you). What differs from that, or goes beyond it
   - **Vercel's Python versions move** (the documentation I read lists 3.12 as the default and offers 3.13 and 3.14): `.python-version`
     pins 3.12, to be revisited when Vercel retires it.
 - **Phase 9 follow-ups** (the site is live; these are what is open):
-  - **GitHub.** Connect GitHub (claude.ai/connect-github) as the account that owns `RAG-chatbot`, install the Claude GitHub App on that
-    repository, and tell this session. Then: fetch the repository's `main`, merge its one commit into a local `main` made from
-    `phase-9-vercel-live` (`--allow-unrelated-histories`, keeping this repository's `README.md`), push `main`, the ten phase branches and
-    `v0.1.0`, and connect the Vercel project to the repository (`main` as the production branch; the Vercel GitHub App must be installed on
-    that GitHub account). Until then the source exists only in the session's container, although the site does not depend on it.
+  - **Vercel and GitHub.** Install the Vercel GitHub App (github.com/apps/vercel) on the account that owns the repository, with access to
+    it (linking failed with "you need to install the GitHub integration first"). Then link the project (`main` as the production branch) and
+    push a commit to `main`: that is the first deployment started by Git. Check that it has both project variables and builds in about 30 s.
+  - **The `v0.1.0` tag** is not on GitHub: the session's git proxy takes only branch updates. Push it from a clone that has it
+    (`git push <remote> v0.1.0`; the tag is in the bundle that was handed over), or create a release on GitHub for commit `9155ed3`.
   - **The Vercel token** was entered for this session's environment and is used by every session on it: revoke it in Vercel (Account
     Settings, Tokens) when it is no longer needed, and remove the two `*.vercel.app` hosts from the environment's allowed hosts.
   - **The live model:** set `GROQ_API_KEY` and `GROQ_MODEL` in the project and remove `ALLOW_NO_LLM`, then run `make smoke-llm` and `make eval`
